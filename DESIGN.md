@@ -20,10 +20,10 @@ src/report.py ──→ reports/review-queue.md      (사람 검토 큐)
 
 ## 2. API 세부 (실측 기반 주의사항)
 - 인증: `Authorization: Bearer <PUBG_API_KEY>` + `Accept: application/vnd.api+json`. 키는 `.env`의 `PUBG_API_KEY=` 줄 (`src/common.py`가 로드)
-- 레이트리밋: 무료 키 10 RPM — fetch에서 매치 수를 `--limit`으로 제한(기본 3)
+- 레이트리밋: 무료 키 10 RPM — fetch에서 매치 수를 `--limit`으로 제한(기본 3), API 요청 사이 7초 대기
 - 플레이어 조회: `/shards/{shard}/players?filter[playerNames]=<닉>` — shard는 `steam` 또는 `kakao`(한국 카카오 계정)
 - 닉네임 없이: `/shards/{shard}/samples` — 랜덤 공개 매치 목록 (`--sample`)
-- 텔레메트리 URL은 매치 응답의 `included[type=asset].attributes.URL` — **CDN 다운로드는 키 불요**, 응답이 원시 gzip이면 매직바이트(`\x1f\x8b`)로 감지해 해제 (fetch.py 구현됨)
+- 텔레메트리 URL은 매치 응답의 `included[type=asset].attributes.URL` — **CDN 다운로드는 키 불요**, `requests` 자동 디코딩을 끈 원문이 gzip이면 매직바이트(`\x1f\x8b`)로 감지해 해제하고 수집 로그에 `telemetry=gzip`을 남김
 
 ## 3. 텔레메트리 이벤트 스키마 (사용하는 것만)
 | 이벤트 `_T` | 쓰는 필드 | 용도 |
