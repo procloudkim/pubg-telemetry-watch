@@ -1,5 +1,6 @@
 """신호 → 근거 인용 검토 리포트(reports/review-queue.md)."""
 import json
+from collections import Counter
 from datetime import datetime, timezone
 from .common import DATA, REPORTS
 
@@ -9,14 +10,22 @@ RULE_KO = {"R1_speed": "도보 이동속도 상한 초과 (차량 구간 제외)
 
 def main():
     signals = json.loads((DATA / "signals.json").read_text())
+    manifest = json.loads((DATA / "manifest.json").read_text())
+    modes = Counter((m.get("mode") or "unknown") for m in manifest)
+    maps = Counter((m.get("map") or "unknown") for m in manifest)
+    counts = lambda values: ", ".join(f"`{name}` {count}판" for name, count in sorted(values.items())) or "없음"
     REPORTS.mkdir(exist_ok=True)
     lines = ["# Review Queue — 이상 플레이 신호",
+             "## 표본 구성",
+             f"- 매치 수: **{len(manifest)}판**",
+             f"- 모드: {counts(modes)}",
+             f"- 맵: {counts(maps)}", "",
              f"생성: {datetime.now(timezone.utc).isoformat(timespec='seconds')} · 신호 {len(signals)}건", "",
-             "> 이 목록은 검토 후보다. 치터 판정이 아니며, 오탐을 전제로 사람이 근거를 확인한다.", ""]
+             "> 이 목록은 검토 후보다. 자동 확정이 아니며, 오탐을 전제로 사람이 근거를 확인한다.", ""]
     if not signals:
         lines.append("신호 없음 — 수집된 매치에서 룰 임계값을 넘는 패턴이 없었다.")
     for i, s in enumerate(sorted(signals, key=lambda x: (x["match_id"], x["rule"])), 1):
-        lines += [f"## {i}. [{s['rule']}] {s['player']}",
+        lines += [f"## {i}. [{s['rule']}] pla***",
                   f"- 매치: `{s['match_id']}`",
                   f"- 룰: {RULE_KO.get(s['rule'], s['rule'])} — 관측값 **{s['value']}** / 기준 {s['threshold']}",
                   f"- 근거 이벤트: `{json.dumps(s['evidence'], ensure_ascii=False)}`",
