@@ -61,6 +61,7 @@ cd pubg-telemetry-watch
 pip install requests
 python -m src.fetch --player <닉네임> --shard steam --limit 3   # 또는 --sample
 python -m src.parse && python -m src.detect && python -m src.report
+python -m src.elite --platform-region pc-as --shard steam --mode squad-fpp --top 10 --matches-per-player 5
 cat reports/review-queue.md
 ```
 키 없이 로직만 검증: 스모크용 합성 텔레메트리 생성 스크립트가 git 이력에 없으므로, `data/TESTMATCH.telemetry.json`이 남아 있으면 그대로 parse→detect→report 실행 (기대 결과: fast_B R1 1건 + burst_D R3 1건, driver_C·normal_A 무신호).
@@ -71,8 +72,5 @@ cat reports/review-queue.md
 - v2 엘리트 기준선: `pc-as` 현재 시즌 top10, 고유 38판, R2 적격 관측 30건, 기존 매치별 R2 오탐 후보율 0/30 ✓
 
 ## 8. 남은 작업 (우선순위순)
-1. `.env` 키 배치 → `--sample` 1회로 fetch 경로 실검증 (asset URL·gzip 처리)
-2. 본인 계정 매치 3~5판 수집·실행 → review-queue 실결과 확보
-3. README에 결과 예시·스크린샷 추가, 알려진 한계(낙하산/리바이브 미처리 등) 명기
-4. (선택) 오탐 1건 분석 문서화 — 면접 소재 최상급
-5. (선택) pytest 시드 테스트: 합성 생성→탐지 기대값 assert
+1. (선택) README에 실행 결과 스크린샷 추가
+2. (선택) 표본을 다음 시즌까지 누적해 시즌 편향 재측정
