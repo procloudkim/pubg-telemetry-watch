@@ -15,6 +15,9 @@ src/parse.py  ──→ data/{matchId}.parsed.json   (플레이어별 시계열�
 src/detect.py ──→ data/signals.json            (룰 3종 신호 + 근거)
                         │
 src/report.py ──→ reports/review-queue.md      (사람 검토 큐)
+
+src/elite.py ──→ data/elite-manifest.json + data/elite-baseline.json
+                 (top10 최근 매치의 R2 기준선·오탐 후보율, 임계값 변경 없음)
 ```
 스택: Python ≥3.10, 의존성 `requests`뿐 (파싱·탐지·리포트는 stdlib). 실행은 저장소 루트에서 `python -m src.<모듈>`.
 
@@ -23,6 +26,7 @@ src/report.py ──→ reports/review-queue.md      (사람 검토 큐)
 - 레이트리밋: 무료 키 10 RPM — fetch에서 매치 수를 `--limit`으로 제한(기본 3), API 요청 사이 7초 대기
 - 플레이어 조회: `/shards/{shard}/players?filter[playerNames]=<닉>` — shard는 `steam` 또는 `kakao`(한국 카카오 계정)
 - 닉네임 없이: `/shards/{shard}/samples` — 랜덤 공개 매치 목록 (`--sample`)
+- 엘리트 기준선: 현재 시즌은 `/shards/steam/seasons`, 리더보드는 지역 플랫폼 `/shards/pc-as/leaderboards/{seasonId}/squad-fpp`, top10 상세는 `filter[playerIds]` 1회 일괄 조회
 - 텔레메트리 URL은 매치 응답의 `included[type=asset].attributes.URL` — **CDN 다운로드는 키 불요**, `requests` 자동 디코딩을 끈 원문이 gzip이면 매직바이트(`\x1f\x8b`)로 감지해 해제하고 수집 로그에 `telemetry=gzip`을 남김
 
 ## 3. 텔레메트리 이벤트 스키마 (사용하는 것만)
@@ -45,6 +49,7 @@ src/report.py ──→ reports/review-queue.md      (사람 검토 큐)
 | R3_kill_burst | N킬 시간창 | 3킬 / 12초 | 정상 상위권도 가능한 패턴 — REVIEW 등급 고정 |
 - 같은 플레이어의 R1 연속 신호는 최고값 1건으로 압축 (구현됨)
 - 임계값 튜닝은 실매치 돌린 뒤 오탐률 보고 조정 — 조정 시 이 표를 갱신할 것
+- v2는 top10의 최근 매치당 `damage_events/attacks` 분포와 기존 R2 신호 후보율을 함께 측정한다. 표본 결과만 기록하며 `Z_HIT`은 승인 전 변경하지 않는다.
 
 ## 5. 리포트 형식 (`reports/review-queue.md`)
 상단에 `data/manifest.json` 기반 표본 구성(매치 수·모드·맵)을 적는다. 신호마다: 마스킹 닉네임(`pla***`) · 룰 한글 설명 · 관측값 vs 기준 · **근거 이벤트 원값 인용**(시각·좌표·수치) · 판정은 항상 `REVIEW`. 금지 어휘는 AGENTS.md §3을 따른다.
@@ -62,7 +67,8 @@ cat reports/review-queue.md
 
 ## 7. 검증 상태 (2026-09-01)
 - 합성 매치 스모크: R1 탐지 ✓ / 차량 제외 ✓ / R3 탐지 ✓ / 정상 플레이어 무신호 ✓ / 리포트 생성 ✓
-- 실 API 호출은 미실행 (키 배치 대기) — fetch.py의 응답 필드 경로는 공식 문서 기준이며 실호출 1회로 검증 필요
+- 실 API: `--sample --limit 1` asset URL·원시 gzip 해제 ✓ / 공개 3판 parse→detect→report ✓
+- v2 엘리트 기준선: `pc-as` 현재 시즌 top10, 고유 38판, R2 적격 관측 30건, 기존 매치별 R2 오탐 후보율 0/30 ✓
 
 ## 8. 남은 작업 (우선순위순)
 1. `.env` 키 배치 → `--sample` 1회로 fetch 경로 실검증 (asset URL·gzip 처리)
