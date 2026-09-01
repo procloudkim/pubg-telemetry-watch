@@ -5,41 +5,53 @@
 
 ## 1. 아키텍처
 ```
-[PUBG API]                         [Telemetry CDN (키 불요)]
-    │ /players → matchIds               │ gzip JSON (매치당 수만~수십만 이벤트)
-    │ /matches/{id} ──asset URL──────→  │
-    ▼                                   ▼
-src/fetch.py ──→ data/{matchId}.telemetry.json + data/manifest.json
-                        │
-src/parse.py  ──→ data/{matchId}.parsed.json   (플레이어별 시계열·집계)
-                        │
-src/detect.py ──→ data/signals.json            (룰 3종 신호 + 근거)
-                        │
-src/report.py ──→ reports/review-queue.md      (사람 검토 큐)
-
-src/elite.py ──→ data/elite-manifest.json + data/elite-baseline.json
-                 (top10 최근 매치의 R2 기준선·오탐 후보율, 임계값 변경 없음)
+[PUBG API / Telemetry CDN]
+          │ 수신 byte write-once
+          ▼
+data/bronze/{version}/        API JSON·match metadata·telemetry 원문
+          │ parse / validate
+          ▼
+data/silver/{version}/        정규화 parsed match·cohort·관측
+          │ detect / aggregate
+          ▼
+data/gold/{version}/          R1/R2/R3 신호·v2 기준선·v3 통계 결과
+          │ DQ PASS
+          ├─→ data/manifests/ checksum·건수·lineage·품질 증거
+          └─→ reports/review-queue.md
 ```
-스택: Python ≥3.10, 의존성 `requests`뿐 (파싱·탐지·리포트는 stdlib). 실행은 저장소 루트에서 `python -m src.<모듈>`.
+기존 `data/*.json`은 검수 호환 경로로 유지하되 정본은 계층 경로다. 과거 해제 JSON은
+`legacy_decoded_json`으로 이관하고 삭제하지 않는다. 상세 계약은
+[`docs/architecture/medallion-data-pipeline.md`](docs/architecture/medallion-data-pipeline.md)다.
+
+스택: Python ≥3.10, 의존성 `requests`뿐 (파싱·탐지·통계·리포트·DQ는 stdlib). 실행은 저장소
+루트에서 `python -m src.<모듈>`.
 
 ## 2. API 세부 (실측 기반 주의사항)
 - 인증: `Authorization: Bearer <PUBG_API_KEY>` + `Accept: application/vnd.api+json`. 키는 `.env`의 `PUBG_API_KEY=` 줄 (`src/common.py`가 로드)
-- 레이트리밋: 무료 키 10 RPM — fetch에서 매치 수를 `--limit`으로 제한(기본 3), API 요청 사이 7초 대기
+- 레이트리밋: 공식 기본값은 10 RPM이며 공식 문서상 `/matches`·telemetry는 제한 대상에서
+  제외된다. 이 저장소는 더 엄격한 사용자 계약에 따라 인증 API 전체를 7초 간격·세션 60회 이하로 제한한다
 - 플레이어 조회: `/shards/{shard}/players?filter[playerNames]=<닉>` — shard는 `steam` 또는 `kakao`(한국 카카오 계정)
 - 닉네임 없이: `/shards/{shard}/samples` — 랜덤 공개 매치 목록 (`--sample`)
-- 엘리트 기준선: 현재 시즌은 `/shards/steam/seasons`, 리더보드는 지역 플랫폼 `/shards/pc-as/leaderboards/{seasonId}/squad-fpp`, top10 상세는 `filter[playerIds]` 1회 일괄 조회
-- 텔레메트리 URL은 매치 응답의 `included[type=asset].attributes.URL` — **CDN 다운로드는 키 불요**, `requests` 자동 디코딩을 끈 원문이 gzip이면 매직바이트(`\x1f\x8b`)로 감지해 해제하고 수집 로그에 `telemetry=gzip`을 남김
+- 엘리트 기준선: 현재 시즌은 `/shards/steam/seasons`, 리더보드는 지역 플랫폼
+  `/shards/pc-as/leaderboards/{seasonId}/squad-fpp`. leaderboard는 top500을 제공하며 player 상세는
+  최대 10 ID씩 조회한다. v2 top10은 1 batch, v3 top100은 10 batch다
+- 텔레메트리 URL은 매치 응답의 `included[type=asset].attributes.URL` — **CDN 다운로드는 키 불요**.
+  `requests` 자동 디코딩을 끈 수신 byte를 Bronze에 먼저 저장하고 gzip 매직바이트(`\x1f\x8b`)로
+  감지해 parser 입력을 해제한다
+- v3 모든 인증 요청은 `session_id` 호출 원장에 남기며 성공 cache가 있으면 호출하지 않는다.
+  키와 Authorization header는 어떤 산출물에도 기록하지 않는다
 
 ## 3. 텔레메트리 이벤트 스키마 (사용하는 것만)
 | 이벤트 `_T` | 쓰는 필드 | 용도 |
 |---|---|---|
-| LogPlayerPosition | `character.name`, `character.location.{x,y}`, `_D` | 위치 시계열. **좌표는 cm — /100으로 m 변환** |
-| LogVehicleRide / LogVehicleLeave | `character.name`, `_D` | 차량 탑승 구간 기록 (속도 룰 제외용) |
-| LogPlayerAttack | `attacker.name` | 공격 시도 수 |
-| LogPlayerTakeDamage | `attacker.name`, `damage` | 명중(피해) 이벤트 수·총 피해 |
-| LogPlayerKillV2 | `killer.name`, `damageReason`(HeadShot 포함 여부), `_D` | 킬 타임스탬프·헤드샷 |
+| LogPlayerPosition | `character.{name,accountId}`, `character.location.{x,y}`, `_D` | 위치 시계열. **좌표는 cm — /100으로 m 변환** |
+| LogVehicleRide / LogVehicleLeave | `character.{name,accountId}`, `_D` | 차량 탑승 구간 기록 (속도 룰 제외용) |
+| LogPlayerAttack | `attacker.{name,accountId}` | 공격 시도 수 |
+| LogPlayerTakeDamage | `attacker.{name,accountId}`, `damage` | 명중(피해) 이벤트 수·총 피해 |
+| LogPlayerKillV2 | `killer.{name,accountId}`, `damageReason`(HeadShot 포함 여부), `_D` | 킬 타임스탬프·헤드샷 |
 - `_D`는 ISO8601 `...Z` — `fromisoformat(x.replace("Z","+00:00"))`로 파싱 (구현됨)
 - 필드는 매치 모드에 따라 결측 가능 — 전 필드 `.get()` 방어 접근 유지할 것
+- `accountId`는 v3 target을 안정적으로 연결할 때만 쓰고 v3 Silver parsed 저장 전에 제거한다
 - 공식 사전(무기명·맵명 등)이 필요하면 github.com/pubg/api-assets `dictionaries/telemetry/` (샘플 텔레메트리 파일은 이 저장소에 **없음** — 실측 확인)
 
 ## 4. 탐지 룰 명세 (`src/detect.py` 상수)
@@ -53,9 +65,24 @@ src/elite.py ──→ data/elite-manifest.json + data/elite-baseline.json
 - v2 구현은 top10의 최근 매치당 `damage_events/attacks` 분포와 기존 R2 신호 후보율을 함께 측정한다. 실험 해석은 [`PLANNING.md` §8.3](PLANNING.md#83-v2--top10-상위권-기준선-적합성)을 따르며 `Z_HIT`은 승인 전 변경하지 않는다.
 
 ## 5. 리포트 형식 (`reports/review-queue.md`)
-상단에 `data/manifest.json` 기반 표본 구성(매치 수·모드·맵)을 적는다. 신호마다: 마스킹 닉네임(`pla***`) · 룰 한글 설명 · 관측값 vs 기준 · **근거 이벤트 원값 인용**(시각·좌표·수치) · 판정은 항상 `REVIEW`. 금지 어휘는 AGENTS.md §3을 따른다.
+상단에 v1 Silver selection과 DQ manifest 기반 구성(매치 수·모드·맵)을 적는다. 신호마다: 마스킹
+닉네임(`pla***`) · 룰 한글 설명 · 관측값 vs 기준 · **근거 이벤트 원값 인용**(시각·좌표·수치) ·
+판정은 항상 `REVIEW`. AGENTS.md §3 어휘 경계를 따른다. data manifest의 DQ가 FAIL이면 리포트를
+발행하지 않는다.
 
-## 6. 실행 (인수자용 절차)
+## 6. v3 구현 계약
+
+- protocol: `v3-r2-top100-1`; rank 구간별 결정론적 calibration 4명/holdout 6명
+- snapshot: season·leaderboard·player batch 원문과 SHA-256, 시작·완료 UTC를 동결
+- selection: 최근 5개, 공유 match 단일 귀속, metadata의 정확한 `squad-fpp`만 채택
+- observation: Bronze에서만 원 ID/이름 사용, Silver/Gold는 `player_key`; 상태·스킵 분모는
+  `PLANNING.md` §8.4의 배타적 분류를 그대로 저장
+- statistics: 1차 단측 정확 이항 경계, 2차 Wilson·고정 seed player-cluster bootstrap
+- publish: top100·40/60·lineage·checksum·분모 등식·비식별 DQ가 모두 PASS일 때만 Gold 발행
+- 실행: `init`은 snapshot, `collect`는 cache/checkpoint 수집, `evaluate`는 오프라인 검증이다.
+  `init`·`collect`만 네트워크를 사용한다
+
+## 7. 실행 (인수자용 절차)
 ```bash
 cd pubg-telemetry-watch
 # .env에 PUBG_API_KEY=... 한 줄 (커밋 금지 — .gitignore 등록됨)
@@ -63,16 +90,25 @@ pip install requests
 python -m src.fetch --player <닉네임> --shard steam --limit 3   # 또는 --sample
 python -m src.parse && python -m src.detect && python -m src.report
 python -m src.elite --platform-region pc-as --shard steam --mode squad-fpp --top 10 --matches-per-player 5
+python -m src.medallion --versions v1 v2
+# v3 네트워크 실행은 같은 --session-id를 유지한다
+python -m src.v3 init --run-id <run> --session-id <session> --api-call-limit 60
+python -m src.v3 collect --run-id <run> --session-id <session> --api-call-limit 60
+python -m src.v3 evaluate --run-id <run>
 cat reports/review-queue.md
 ```
 키 없이 로직만 검증: 스모크용 합성 텔레메트리 생성 스크립트가 git 이력에 없으므로, `data/TESTMATCH.telemetry.json`이 남아 있으면 그대로 parse→detect→report 실행 (기대 결과: fast_B R1 1건 + burst_D R3 1건, driver_C·normal_A 무신호).
 
-## 7. 검증 상태 (2026-09-01)
+## 8. 검증 상태 (2026-09-01)
 - 합성 매치 스모크: R1 탐지 ✓ / 차량 제외 ✓ / R3 탐지 ✓ / 정상 플레이어 무신호 ✓ / 리포트 생성 ✓
 - 실 API: `--sample --limit 1` asset URL·원시 gzip 해제 ✓ / 공개 3판 parse→detect→report ✓
 - v2 엘리트 기준선: `pc-as` 현재 시즌 top10, 고유 38판, R2 적격 관측 30건, 현 매치별 R2의 top10 대상 기록 0건 ✓ (`PLANNING.md` §8.3 해석 경계 적용)
+- v3: 고정 protocol·통계 함수·cache/restart·DQ를 합성 입력으로 검증. 실 top100 snapshot은 현재
+  세션의 사용자 호출 상한 때문에 미수집
 
-## 8. 남은 작업 (우선순위순)
-1. (선택) README에 실행 결과 스크린샷 추가
-2. v3는 [`PLANNING.md` §8.4](PLANNING.md#84-v3--top100-독립-재현성과-외부-타당성)의 캐시·재개·분할·분모 계약을 구현하고 별도 승인을 받은 뒤에만 수집
-3. (선택) 표본을 다음 시즌까지 누적해 시즌 편향 재측정
+## 9. 남은 작업 (우선순위순)
+1. v3 snapshot·match 수집을 호출 예산이 새로 확보된 세션에서 재개
+2. v3 1차 59명·2차 150건과 DQ PASS가 충족되면 결과 동결
+3. 사용자 요청 시에만 별도 사람 판독 수행
+4. (선택 발표물) README 실행 결과 스크린샷
+5. (선택) 다음 season에 동일 protocol 재현

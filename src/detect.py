@@ -1,7 +1,7 @@
 """룰 기반 이상 신호. 신호는 검토 후보이지 치터 판정이 아니다.
 R1 도보 속도(차량 제외) / R2 명중 효율 z-score / R3 킬 버스트"""
-import argparse, json, statistics
-from .common import DATA
+import argparse, hashlib, json, statistics
+from .common import DATA, GOLD, SILVER, atomic_write_json
 
 SPEED_MS = 8.5; SPEED_WINDOW_S = 5
 Z_HIT = 3.0; MIN_ATTACKS = 30
@@ -25,9 +25,8 @@ def r1_speed(name, p):
     return [max(out, key=lambda s: s["value"])] if out else []
 
 def r2_hit_ratio(players):
-    ratios = {n: p["damage_events"]/p["attacks"] for n, p in players.items() if p["attacks"] >= MIN_ATTACKS}
+    ratios, mean, sd = r2_context(players)
     if len(ratios) < 8: return []
-    mean = statistics.mean(ratios.values()); sd = statistics.pstdev(ratios.values()) or 1e-9
     out = []
     for n, r in ratios.items():
         z = (r - mean) / sd
@@ -36,6 +35,38 @@ def r2_hit_ratio(players):
                         "threshold": f"z>{Z_HIT} (mean {mean:.3f}, sd {sd:.3f})",
                         "evidence": {"attacks": players[n]["attacks"], "damage_events": players[n]["damage_events"], "z": round(z, 2)}})
     return out
+
+def r2_context(players):
+    ratios = {n: p["damage_events"] / p["attacks"] for n, p in players.items() if p["attacks"] >= MIN_ATTACKS}
+    if not ratios:
+        return ratios, None, None
+    return ratios, statistics.mean(ratios.values()), statistics.pstdev(ratios.values()) or 1e-9
+
+def r2_observation(players, *, account_id=None, name=None):
+    """한 대상의 R2 상태를 배타적인 분석 상태로 반환한다."""
+    if account_id:
+        matches = [(n, p) for n, p in players.items() if p.get("account_id") == account_id]
+        if len(matches) != 1:
+            raise ValueError(f"target account 식별 실패: {len(matches)}명")
+        name, player = matches[0]
+    elif name in players:
+        player = players[name]
+    else:
+        raise ValueError("target player 식별 실패")
+    attacks = player["attacks"]
+    damage_events = player["damage_events"]
+    base = {"attacks": attacks, "damage_events": damage_events,
+            "ratio": damage_events / attacks if attacks else None, "review_candidate": False}
+    if attacks < MIN_ATTACKS:
+        return {**base, "status": "target_below_min_attacks", "eligible_players": None,
+                "match_mean": None, "match_sd": None, "local_z": None}
+    ratios, mean, sd = r2_context(players)
+    if len(ratios) < 8:
+        return {**base, "status": "match_pool_below_8", "eligible_players": len(ratios),
+                "match_mean": mean, "match_sd": sd, "local_z": None}
+    z = (ratios[name] - mean) / sd
+    return {**base, "status": "evaluated", "eligible_players": len(ratios),
+            "match_mean": mean, "match_sd": sd, "local_z": z, "review_candidate": z > Z_HIT}
 
 def r3_kill_burst(name, p):
     ks = sorted(p["kills"])
@@ -46,13 +77,24 @@ def r3_kill_burst(name, p):
                      "evidence": {"kill_times": [round(t, 1) for t in ks[i:i+KILL_N]]}}]
     return []
 
+def mask_signals(signals):
+    return [{**row, "player": "pla***",
+             "player_key": hashlib.sha256(f"{row['match_id']}|{row['player']}".encode()).hexdigest()[:24]}
+            for row in signals]
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--match")
     a = ap.parse_args()
-    ids = [a.match] if a.match else [m["match_id"] for m in json.loads((DATA / "manifest.json").read_text())]
+    selection_path = SILVER / "v1" / "selection.json"
+    selection = json.loads((selection_path if selection_path.exists() else DATA / "manifest.json").read_text())
+    ids = [a.match] if a.match else [m["match_id"] for m in selection]
     all_signals = []
     for mid in ids:
-        players = json.loads((DATA / f"{mid}.parsed.json").read_text())["players"]
+        silver = SILVER / "v1" / "parsed" / f"{mid}.json"
+        parsed = json.loads((silver if silver.exists() else DATA / f"{mid}.parsed.json").read_text())
+        if parsed.get("match_id") != mid:
+            raise SystemExit(f"parsed match_id 불일치: {mid}")
+        players = parsed["players"]
         sig = []
         for n, p in players.items():
             sig += r1_speed(n, p) + r3_kill_burst(n, p)
@@ -60,7 +102,11 @@ def main():
         for s in sig: s["match_id"] = mid
         all_signals += sig
         print(f"탐지: {mid} 신호 {len(sig)}건 (플레이어 {len(players)})")
-    (DATA / "signals.json").write_text(json.dumps(all_signals, ensure_ascii=False, indent=1))
+    if len(ids) != len(set(ids)) or any(s["match_id"] not in ids or s["rule"] not in {"R1_speed", "R2_hit_ratio", "R3_kill_burst"}
+                                        or not isinstance(s.get("evidence"), dict) for s in all_signals):
+        raise SystemExit("v1 Gold 품질 검사 실패")
+    atomic_write_json(GOLD / "v1" / "signals.json", mask_signals(all_signals), indent=1)
+    atomic_write_json(DATA / "signals.json", all_signals, indent=1)
 
 if __name__ == "__main__":
     main()

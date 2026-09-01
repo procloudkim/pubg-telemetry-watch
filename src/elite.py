@@ -1,13 +1,12 @@
 """리더보드 top10 최근 매치로 R2 상위권 기준선을 측정한다."""
 import argparse
-import json
 import statistics
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-from .common import DATA, api_get
+from .common import BRONZE, DATA, GOLD, SILVER, api_get, atomic_write_json
 from .detect import MIN_ATTACKS, Z_HIT, r2_hit_ratio
 from .fetch import download_telemetry, telemetry_url
 from .parse import parse_match
@@ -54,7 +53,10 @@ def main():
     calls = 0
     last_request = None
 
-    def get(path):
+    api_run = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    api_dir = BRONZE / "v2" / "api" / api_run
+
+    def get(path, raw_path):
         nonlocal calls, last_request
         if calls >= args.api_call_limit:
             raise SystemExit(f"API 호출 예산 소진: {calls}/{args.api_call_limit}")
@@ -62,16 +64,18 @@ def main():
             time.sleep(max(0, API_INTERVAL_S - (time.monotonic() - last_request)))
         last_request = time.monotonic()
         calls += 1
-        return api_get(path)
+        return api_get(path, raw_path)
 
-    season_id = current_season(get(f"/shards/{args.shard}/seasons"))
-    leaderboard = get(f"/shards/{args.platform_region}/leaderboards/{season_id}/{args.mode}")
+    season_id = current_season(get(f"/shards/{args.shard}/seasons", api_dir / "seasons.json"))
+    leaderboard = get(f"/shards/{args.platform_region}/leaderboards/{season_id}/{args.mode}",
+                      api_dir / "leaderboard.json")
     leaders = top_players(leaderboard, args.top)
     if len(leaders) != args.top:
         raise SystemExit(f"리더보드 인원 부족: {len(leaders)}/{args.top}")
 
     ids = [row["id"] for row in leaders]
-    players = get(f"/shards/{args.shard}/players?filter[playerIds]={quote(','.join(ids), safe=',')}")
+    players = get(f"/shards/{args.shard}/players?filter[playerIds]={quote(','.join(ids), safe=',')}",
+                  api_dir / "players.json")
     recent = {
         row["id"]: [match["id"] for match in row["relationships"]["matches"]["data"][:args.matches_per_player]]
         for row in players.get("data", [])
@@ -95,11 +99,12 @@ def main():
     manifest = []
     DATA.mkdir(exist_ok=True)
     for index, match_id in enumerate(selected, 1):
-        match = get(f"/shards/{args.shard}/matches/{match_id}")
+        match = get(f"/shards/{args.shard}/matches/{match_id}", api_dir / "matches" / f"{match_id}.json")
         attributes = match["data"]["attributes"]
-        encoding = download_telemetry(telemetry_url(match), match_id)
-        parsed = parse_match(match_id)
-        (DATA / f"{match_id}.parsed.json").write_text(json.dumps(parsed, ensure_ascii=False))
+        encoding = download_telemetry(telemetry_url(match), match_id, version="v2")
+        parsed = parse_match(match_id, version="v2")
+        atomic_write_json(SILVER / "v2" / "parsed" / f"{match_id}.json", parsed)
+        atomic_write_json(DATA / f"{match_id}.parsed.json", parsed)
         elite_names = {names[player_id] for player_id in targets_by_match[match_id]}
         for player_id in targets_by_match[match_id]:
             player = parsed["players"].get(names[player_id])
@@ -145,21 +150,23 @@ def main():
             "current_threshold_z": Z_HIT,
             "max_observed_z": round(max(z_scores), 4),
             "signals": reference_signals,
-            "false_positive_candidate_rate": round(reference_signals / len(ratios), 4),
+            "review_candidate_rate": round(reference_signals / len(ratios), 4),
         },
         "current_match_rule": {
             "signals": current_rule_signals,
             "eligible_elite_observations": len(ratios),
-            "false_positive_candidate_rate": round(current_rule_signals / len(ratios), 4),
+            "review_candidate_rate": round(current_rule_signals / len(ratios), 4),
         },
         "api_calls": calls,
         "threshold_changed": False,
     }
-    (DATA / "elite-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1))
-    (DATA / "elite-baseline.json").write_text(json.dumps(result, ensure_ascii=False, indent=1))
+    atomic_write_json(SILVER / "v2" / "selection.json", manifest, indent=1)
+    atomic_write_json(GOLD / "v2" / "baseline.json", result, indent=1)
+    atomic_write_json(DATA / "elite-manifest.json", manifest, indent=1)
+    atomic_write_json(DATA / "elite-baseline.json", result, indent=1)
     print(
         f"엘리트 기준선: top{len(leaders)} 매치 {len(selected)}판 관측 {len(ratios)}건 "
-        f"R2 신호 {current_rule_signals}건 후보율 {result['current_match_rule']['false_positive_candidate_rate']:.2%} "
+        f"R2 신호 {current_rule_signals}건 후보율 {result['current_match_rule']['review_candidate_rate']:.2%} "
         f"API {calls}회"
     )
 
