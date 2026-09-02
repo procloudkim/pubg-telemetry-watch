@@ -19,7 +19,7 @@ API = "https://api.pubg.com"
 def api_key() -> str:
     env = ROOT / ".env"
     if env.exists():
-        for line in env.read_text().splitlines():
+        for line in env.read_text(encoding="utf-8").splitlines():
             if line.startswith("PUBG_API_KEY="):
                 return line.split("=", 1)[1].strip()
     key = os.environ.get("PUBG_API_KEY", "")

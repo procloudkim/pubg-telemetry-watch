@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .common import BRONZE, DATA, GOLD, MANIFESTS, REPORTS, ROOT, SILVER, atomic_write_json, load_events, sha256_file
+from .parse import LEGACY_RULE_PROTOCOL_VERSION, RULE_PROTOCOL_VERSION, RULE_PROTOCOLS
 
 
 def _link_or_copy(source: Path, target: Path) -> None:
@@ -74,8 +75,8 @@ def _write_manifest(version, run_id, artifacts, checks, protocol_version):
 def materialize_v1():
     from .detect import mask_signals
 
-    selection = json.loads((DATA / "manifest.json").read_text())
-    signals = json.loads((DATA / "signals.json").read_text())
+    selection = json.loads((DATA / "manifest.json").read_text(encoding="utf-8"))
+    signals = json.loads((DATA / "signals.json").read_text(encoding="utf-8"))
     gold_signals = mask_signals(signals)
     ids = [row.get("match_id") for row in selection]
     api_files = sorted((BRONZE / "v1" / "api").rglob("*.json"))
@@ -93,7 +94,7 @@ def materialize_v1():
                              int(telemetry.exists()) + int(parsed.exists()), 2, "legacy telemetry/parsed 존재"))
         if not telemetry.exists() or not parsed.exists():
             continue
-        parsed_value = json.loads(parsed.read_text())
+        parsed_value = json.loads(parsed.read_text(encoding="utf-8"))
         parsed_by_id[match_id] = parsed_value
         try:
             raw_count = len(load_events(match_id, "v1"))
@@ -114,6 +115,14 @@ def materialize_v1():
                          all(row.get("player") == "pla***" and len(row.get("player_key", "")) == 24
                              for row in gold_signals), len(gold_signals), "모든 row 마스킹",
                          "Gold nickname·player_key"))
+    parsed_protocols = {row.get("rule_protocol_version", LEGACY_RULE_PROTOCOL_VERSION)
+                        for row in parsed_by_id.values()}
+    signal_protocols = {row.get("rule_protocol_version", LEGACY_RULE_PROTOCOL_VERSION) for row in signals}
+    protocol_ok = (len(parsed_protocols) == 1 and parsed_protocols <= set(RULE_PROTOCOLS)
+                   and (not signal_protocols or signal_protocols == parsed_protocols))
+    checks.append(_check("v1.rule_protocol", "consistency", protocol_ok,
+                         {"parsed": sorted(parsed_protocols), "signals": sorted(signal_protocols)},
+                         "단일 지원 protocol", "Silver·Gold 룰 protocol 일치"))
     quality = _quality(checks)
     artifacts = []
     if quality["status"] == "PASS":
@@ -136,28 +145,64 @@ def materialize_v1():
                                        (bronze,)))
         artifacts.append(_artifact(signal_path, "gold", "review_signals", len(gold_signals),
                                    tuple(SILVER / "v1" / "parsed" / f"{match_id}.json" for match_id in ids)))
-    manifest = _write_manifest("v1", "v1-public-sample", artifacts, checks, "v1-rules-1")
+    rule_protocol = next(iter(parsed_protocols), LEGACY_RULE_PROTOCOL_VERSION)
+    manifest_protocol = ("v1-rules-1" if rule_protocol == LEGACY_RULE_PROTOCOL_VERSION
+                         else "v1-rules-event-context-2")
+    manifest = _write_manifest("v1", "v1-public-sample", artifacts, checks, manifest_protocol)
     if manifest["quality"]["status"] != "PASS":
         raise RuntimeError("v1 데이터 품질 게이트 FAIL")
     return manifest
 
 
 def materialize_v2():
-    selection = json.loads((DATA / "elite-manifest.json").read_text())
-    baseline = json.loads((DATA / "elite-baseline.json").read_text())
+    selection = json.loads((DATA / "elite-manifest.json").read_text(encoding="utf-8"))
+    baseline = json.loads((DATA / "elite-baseline.json").read_text(encoding="utf-8"))
     ids = [row.get("match_id") for row in selection]
     cohort = baseline.get("cohort") or {}
     rule = baseline.get("current_match_rule") or {}
-    denominator = rule.get("eligible_elite_observations") or 0
-    expected_rate = rule.get("signals", 0) / denominator if denominator else 0.0
-    recorded_rate = rule.get("review_candidate_rate", rule.get("false_positive_candidate_rate", -1))
+    if "evaluated_observations" not in rule:
+        legacy_denominator = rule.pop("eligible_elite_observations", None)
+        legacy_rate = rule.get("review_candidate_rate", rule.get("false_positive_candidate_rate"))
+        rule.pop("false_positive_candidate_rate", None)
+        rule.update({"target_observations": None, "evaluated_observations": None,
+                     "skipped_observations": None, "skipped_by_reason": {},
+                     "review_candidate_rate": None, "denominator_status": "UNAVAILABLE_LEGACY",
+                     "legacy_qualified_observations": legacy_denominator,
+                     "legacy_recorded_review_candidate_rate": legacy_rate})
+        denominator_check = _check(
+            "v2.rule_denominator", "completeness", False,
+            {"signals": rule.get("signals"), "legacy_qualified_observations": legacy_denominator},
+            "evaluated/skipped/candidate", "legacy 실행은 실제 매치별 평가 분모를 기록하지 않음",
+            severity="WARN")
+    else:
+        target = rule.get("target_observations")
+        evaluated = rule.get("evaluated_observations")
+        skipped = rule.get("skipped_observations")
+        reasons = rule.get("skipped_by_reason") or {}
+        signals = rule.get("signals")
+        rate = rule.get("review_candidate_rate")
+        counts_valid = all(isinstance(value, int) and value >= 0
+                           for value in (target, evaluated, skipped, signals))
+        reasons_valid = (isinstance(reasons, dict)
+                         and all(isinstance(value, int) and value >= 0 for value in reasons.values()))
+        reason_total = sum(reasons.values()) if reasons_valid else None
+        expected_rate = signals / evaluated if counts_valid and evaluated else None
+        valid = (counts_valid and reasons_valid
+                 and target == evaluated + skipped and skipped == reason_total
+                 and signals <= evaluated and rate == expected_rate
+                 and rule.get("denominator_status") == "MEASURED")
+        denominator_check = _check(
+            "v2.rule_denominator", "consistency", valid,
+            {"target": target, "evaluated": evaluated, "skipped": skipped,
+             "skip_reasons": reason_total, "signals": signals, "rate": rate},
+            {"target": "evaluated + skipped", "skipped": "sum(skipped_by_reason)",
+             "rate": "signals / evaluated"}, "현 R2의 배타적 분모 등식")
     api_files = sorted((BRONZE / "v2" / "api").rglob("*.json"))
     checks = [_check("v2.match_unique", "uniqueness", len(ids) == len(set(ids)), len(ids) - len(set(ids)), 0,
                      "selection match_id 중복 수"),
               _check("v2.match_count", "consistency", cohort.get("unique_matches") == len(ids), len(ids),
                      cohort.get("unique_matches"), "selection과 baseline unique match 수"),
-              _check("v2.rate", "consistency", abs(recorded_rate - expected_rate) < 1e-9,
-                     recorded_rate, expected_rate, "기록 후보율과 signal/분모"),
+              denominator_check,
               _check("v2.raw_api", "completeness", len(api_files) >= len(ids) + 3, len(api_files),
                      f">={len(ids) + 3}", "legacy v2 API 원문은 당시 미보존", severity="WARN")]
     parsed_by_id = {}
@@ -169,7 +214,7 @@ def materialize_v2():
                              int(telemetry.exists()) + int(parsed.exists()), 2, "legacy telemetry/parsed 존재"))
         if not telemetry.exists() or not parsed.exists():
             continue
-        parsed_value = json.loads(parsed.read_text())
+        parsed_value = json.loads(parsed.read_text(encoding="utf-8"))
         parsed_by_id[match_id] = parsed_value
         try:
             raw_count = len(load_events(match_id, "v2"))
@@ -179,6 +224,13 @@ def materialize_v2():
         checks.append(_check(f"v2.{match_id}.event_count", "consistency",
                              raw_count == parsed_value.get("event_count"), raw_count,
                              parsed_value.get("event_count"), "Bronze 이벤트와 Silver event_count"))
+    expected_rule_protocol = baseline.get("rule_protocol_version", LEGACY_RULE_PROTOCOL_VERSION)
+    parsed_protocols = {row.get("rule_protocol_version", LEGACY_RULE_PROTOCOL_VERSION)
+                        for row in parsed_by_id.values()}
+    checks.append(_check("v2.rule_protocol", "consistency",
+                         expected_rule_protocol in RULE_PROTOCOLS and parsed_protocols == {expected_rule_protocol},
+                         {"baseline": expected_rule_protocol, "parsed": sorted(parsed_protocols)},
+                         "baseline과 모든 parsed 일치", "v2 룰 protocol"))
     quality = _quality(checks)
     artifacts = []
     if quality["status"] == "PASS":
@@ -201,7 +253,9 @@ def materialize_v2():
                                        (bronze,)))
         artifacts.append(_artifact(baseline_path, "gold", "r2_baseline", 1,
                                    tuple(SILVER / "v2" / "parsed" / f"{match_id}.json" for match_id in ids)))
-    manifest = _write_manifest("v2", "v2-top10-baseline", artifacts, checks, "v2-r2-baseline-1")
+    manifest_protocol = ("v2-r2-baseline-3" if expected_rule_protocol == RULE_PROTOCOL_VERSION
+                         else "v2-r2-baseline-2")
+    manifest = _write_manifest("v2", "v2-top10-baseline", artifacts, checks, manifest_protocol)
     if manifest["quality"]["status"] != "PASS":
         raise RuntimeError("v2 데이터 품질 게이트 FAIL")
     return manifest
@@ -209,7 +263,7 @@ def materialize_v2():
 
 def verify_manifest(version):
     path = MANIFESTS / f"{version}.json"
-    manifest = json.loads(path.read_text())
+    manifest = json.loads(path.read_text(encoding="utf-8"))
     verify_artifacts(manifest)
     return manifest
 

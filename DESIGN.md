@@ -24,7 +24,7 @@ data/gold/{version}/          R1/R2/R3 신호·v2 기준선·v3 통계 결과
 [`docs/architecture/medallion-data-pipeline.md`](docs/architecture/medallion-data-pipeline.md)다.
 
 스택: Python ≥3.10, 의존성 `requests`뿐 (파싱·탐지·통계·리포트·DQ는 stdlib). 실행은 저장소
-루트에서 `python -m src.<모듈>`.
+루트에서 `python -m src.<모듈>`. JSON·JSONL·`.env` 텍스트는 OS 로캘과 무관하게 UTF-8로 읽고 쓴다.
 
 ## 2. API 세부 (실측 기반 주의사항)
 - 인증: `Authorization: Bearer <PUBG_API_KEY>` + `Accept: application/vnd.api+json`. 키는 `.env`의 `PUBG_API_KEY=` 줄 (`src/common.py`가 로드)
@@ -46,9 +46,10 @@ data/gold/{version}/          R1/R2/R3 신호·v2 기준선·v3 통계 결과
 |---|---|---|
 | LogPlayerPosition | `character.{name,accountId}`, `character.location.{x,y}`, `_D` | 위치 시계열. **좌표는 cm — /100으로 m 변환** |
 | LogVehicleRide / LogVehicleLeave | `character.{name,accountId}`, `_D` | 차량 탑승 구간 기록 (속도 룰 제외용) |
-| LogPlayerAttack | `attacker.{name,accountId}` | 공격 시도 수 |
-| LogPlayerTakeDamage | `attacker.{name,accountId}`, `damage` | 명중(피해) 이벤트 수·총 피해 |
-| LogPlayerKillV2 | `killer.{name,accountId}`, `damageReason`(HeadShot 포함 여부), `_D` | 킬 타임스탬프·헤드샷 |
+| LogPlayerAttack | `attackId`, `attacker.{name,accountId}` | 공격 시도 수·피해 이벤트 연결 키 |
+| LogPlayerTakeDamage | `attackId`, `attacker.{name,accountId}`, `damage` | 양수 체력 피해 중 공격 ID가 연결된 이벤트 수·총 피해 |
+| LogPlayerMakeGroggy | `dBNOId`, `attacker.{name,accountId}`, `_D` | DBNO를 만든 대상 행동 시각 |
+| LogPlayerKillV2 | `dBNOId`, `dBNOMaker`, `finisher`, `killer`, `victim.type`, `damageReason`, `_D` | 직접 종료·DBNO 행동 시각 구분, AI 유형 층화, 헤드샷 |
 - `_D`는 ISO8601 `...Z` — `fromisoformat(x.replace("Z","+00:00"))`로 파싱 (구현됨)
 - 필드는 매치 모드에 따라 결측 가능 — 전 필드 `.get()` 방어 접근 유지할 것
 - `accountId`는 v3 target을 안정적으로 연결할 때만 쓰고 v3 Silver parsed 저장 전에 제거한다
@@ -58,57 +59,87 @@ data/gold/{version}/          R1/R2/R3 신호·v2 기준선·v3 통계 결과
 | 룰 | 정의 | 임계값(근거) | 오탐 통제 |
 |---|---|---|---|
 | R1_speed | 5초 슬라이딩 창 평균 도보 속도 | > 8.5 m/s (전력질주+부스트 상한 근사, 보수적) | **차량 탑승 구간 ±2s 완충 제외** — 이 필터가 핵심. 낙하산·리바이브 이동은 미처리(알려진 한계, README 기재 후보) |
-| R2_hit_ratio | 매치 내 damage_events/attacks 비율의 z-score | z > 3.0, 표본: 공격 ≥30회 플레이어 ≥8명일 때만 | 표본 조건 미달 매치는 룰 자체 스킵 |
-| R3_kill_burst | N킬 시간창 | 3킬 / 12초 | 정상 상위권도 가능한 패턴 — REVIEW 등급 고정 |
+| R2_hit_ratio | 매치 내 유효 damage_events/attacks 비율의 z-score | z > 3.0, 표본: 공격 ≥30회 플레이어 ≥8명일 때만 | `damage>0`이며 같은 플레이어의 `LogPlayerAttack.attackId`와 연결된 이벤트만 분자에 포함; 표본 조건 미달 스킵 |
+| R3_kill_burst | 대상 행동 시각 기준 N킬 시간창 | 3킬 / 12초 | DBNO는 `LogPlayerMakeGroggy`, 직접 종료는 `LogPlayerKillV2` 시각 사용; 피해 대상 `type=user_ai` 별도 층화; REVIEW 고정 |
 - 같은 플레이어의 R1 연속 신호는 최고값 1건으로 압축 (구현됨)
 - 임계값 튜닝은 실매치 돌린 뒤 오탐률 보고 조정 — 조정 시 이 표를 갱신할 것
-- v2 구현은 top10의 최근 매치당 `damage_events/attacks` 분포와 기존 R2 신호 후보율을 함께 측정한다. 실험 해석은 [`PLANNING.md` §8.3](PLANNING.md#83-v2--top10-상위권-기준선-적합성)을 따르며 `Z_HIT`은 승인 전 변경하지 않는다.
+- `R2_hit_ratio`는 호환용 ID이며 실제 값은 고유 명중률이 아닌 유효 `damage_events/attacks` 프록시다.
+  한 공격이 여러 양수 피해 이벤트를 만들 수 있어 값은 1을 넘을 수 있다.
+  대상 포함 모집단 z-score에서 `z>3.0`이 가능한 최소 풀은 11명이다. 탐지 룰의 8명 계약은
+  유지하되 v2/v3 후보율은 8~10명을 구조적 스킵으로 분리하고 `evaluated`만 분모로 쓴다.
+- v2 구현은 top10의 기술 분포와 기존 R2의 `evaluated/skipped/candidate`를 분리 측정한다. 과거
+  `v2-r2-baseline-2` 파일은 구 이벤트 계약이며 실제 평가 분모·대상 매핑을 보존하지 않아 재계산하지
+  않는다. 다음 API 표본부터 `rules-event-context-2`로 측정한다.
 
 ## 5. 리포트 형식 (`reports/review-queue.md`)
 상단에 v1 Silver selection과 DQ manifest 기반 구성(매치 수·모드·맵)을 적는다. 신호마다: 마스킹
 닉네임(`pla***`) · 룰 한글 설명 · 관측값 vs 기준 · **근거 이벤트 원값 인용**(시각·좌표·수치) ·
-판정은 항상 `REVIEW`. AGENTS.md §3 어휘 경계를 따른다. data manifest의 DQ가 FAIL이면 리포트를
-발행하지 않는다.
+R3 피해 대상 유형 층 · 판정은 항상 `REVIEW`. AGENTS.md §3 어휘 경계를 따른다. data manifest의
+DQ가 FAIL이면 리포트를 발행하지 않는다.
 
 ## 6. v3 구현 계약
 
-- protocol: `v3-r2-top100-1`; rank 구간별 결정론적 calibration 4명/holdout 6명
-- snapshot: season·leaderboard·player batch 원문과 SHA-256, 시작·완료 UTC를 동결
-- selection: 최근 5개, 공유 match 단일 귀속, metadata의 정확한 `squad-fpp`만 채택
+- protocol: 새 실행은 `v3-r2-top100-3`·`rules-event-context-2`; top100 전원을 현 룰의 내부
+  holdout으로 사용. 완료된 `v3-r2-top100-2`는 구 계약으로 동결·재현만 지원
+- snapshot: season·leaderboard·player batch·v1/v2 selection·이전 v3 cohort SHA-256,
+  시작·완료 UTC를 동결
+- selection: protocol 3은 최근 5개에서 v1/v2 match와 모든 이전 v3 동결 후보를 보충 없이
+  제외하고 공유 match를 단일 귀속하며, metadata의 정확한 `squad-fpp`만 채택. protocol 2는
+  기존 v1/v2 제외 계약으로 재현
+- preflight: init 후 source-reference·귀속 후보가 top100 전원을 덮고 1차 59명·2차 150건의
+  이론상 최대 분모가 가능한지 Silver에 기록. FAIL은 `ApiSession` 생성 전 collect 차단
 - observation: Bronze에서만 원 ID/이름 사용, Silver/Gold는 `player_key`; 상태·스킵 분모는
   `PLANNING.md` §8.4의 배타적 분류를 그대로 저장
 - statistics: 1차 단측 정확 이항 경계, 2차 Wilson·고정 seed player-cluster bootstrap
-- publish: top100·40/60·lineage·checksum·분모 등식·비식별 DQ가 모두 PASS일 때만 Gold 발행
+- rate limit: 원장의 마지막 요청 시각부터 실제 경과가 7초 이상인지 sleep 뒤 재검사하며 세션 60회에서 중단
+- publish: top100 holdout·v1/v2 및 이전 v3 후보 교집합 0·lineage·checksum·분모 등식·비식별 DQ가 모두
+  PASS일 때만 Gold 발행
 - 실행: `init`은 snapshot, `collect`는 cache/checkpoint 수집, `evaluate`는 오프라인 검증이다.
   `init`·`collect`만 네트워크를 사용한다
 
 ## 7. 실행 (인수자용 절차)
+
+아래 v3 명령은 실행기 재현용으로 보존한다. 현재는 §9 독립 참조 중단 조건이 우선하므로 실행하지 않는다.
+
 ```bash
 cd pubg-telemetry-watch
 # .env에 PUBG_API_KEY=... 한 줄 (커밋 금지 — .gitignore 등록됨)
 pip install requests
 python -m src.fetch --player <닉네임> --shard steam --limit 3   # 또는 --sample
-python -m src.parse && python -m src.detect && python -m src.report
+python -m src.parse && python -m src.detect && python -m src.report  # 기본 rules-event-context-2
 python -m src.elite --platform-region pc-as --shard steam --mode squad-fpp --top 10 --matches-per-player 5
 python -m src.medallion --versions v1 v2
 # v3 네트워크 실행은 같은 --session-id를 유지한다
 python -m src.v3 init --run-id <run> --session-id <session> --api-call-limit 60
+python -m src.v3 preflight --run-id <run>  # PASS여야 collect 가능
 python -m src.v3 collect --run-id <run> --session-id <session> --api-call-limit 60
 python -m src.v3 evaluate --run-id <run>
 cat reports/review-queue.md
 ```
 키 없이 로직만 검증: 스모크용 합성 텔레메트리 생성 스크립트가 git 이력에 없으므로, `data/TESTMATCH.telemetry.json`이 남아 있으면 그대로 parse→detect→report 실행 (기대 결과: fast_B R1 1건 + burst_D R3 1건, driver_C·normal_A 무신호).
 
-## 8. 검증 상태 (2026-09-01)
+## 8. 검증 상태 (2026-09-02)
 - 합성 매치 스모크: R1 탐지 ✓ / 차량 제외 ✓ / R3 탐지 ✓ / 정상 플레이어 무신호 ✓ / 리포트 생성 ✓
 - 실 API: `--sample --limit 1` asset URL·원시 gzip 해제 ✓ / 공개 3판 parse→detect→report ✓
-- v2 엘리트 기준선: `pc-as` 현재 시즌 top10, 고유 38판, R2 적격 관측 30건, 현 매치별 R2의 top10 대상 기록 0건 ✓ (`PLANNING.md` §8.3 해석 경계 적용)
-- v3: 고정 protocol·통계 함수·cache/restart·DQ를 합성 입력으로 검증. 실 top100 snapshot은 현재
-  세션의 사용자 호출 상한 때문에 미수집
+- v1 사람 판독: R2 두 건에서 피해량 0·`Damage_DBNO`가 35/39·108/115를 차지했고, R3
+  다섯 건 모두 DBNO 정산 문맥을 포함함을 Bronze 원문으로 교차확인. 승인된 protocol 2로
+  오프라인 재처리해 REVIEW 7→0건·manifest DQ PASS 확인 ✓ (`ADR 009`, `ADR 010`)
+- v2 엘리트 기준선: `pc-as` 현재 시즌 top10, 고유 38판, 기술 관측 30건인 구 protocol 결과를
+  보존. 대상 매핑 부재로 새 R2를 소급하지 않았고 legacy manifest DQ PASS ✓
+- v3 protocol 2: 실 top100 snapshot·후보 425개·prior 제외 reference 39개를 동결. 8개 세션 437회에서
+  ready 93·mode 제외 332·pending/API/data 오류 0. 3,472,209개 이벤트를 처리해 evaluated
+  80건·고유 24명·REVIEW 후보 0건, artifact 631개·DQ PASS를 확인했다. 회고 preflight는
+  source 92명·owner 90명, 순위 1~10은 2명·4건으로 FAIL이며 DQ WARN으로 분리했다. 사전
+  최소치 59명·150건 미달로 결론은 `INTERMEDIATE`며 임계값은 유지 ✓
+- v3 protocol 3: 이전 v3 후보까지 포함한 prior 466개를 동결하고 `init` 12회 완료. 같은 시즌·
+  top100 95명 중복에서 reference 371건 제외 후 source 31명·owner 30명·후보 119건으로 preflight
+  네 조건이 모두 FAIL. prior 교집합 0·snapshot 재현성을 확인하고 collect 미실행 ✓ (`ADR 011`)
+- 독립 참조 first-nail: 기존 player 응답 200행과 공식·연구 원천을 감사했으나 동일 player-match
+  참조는 양성 0/20·음성 0/20. 중단 규칙을 발동해 API 0회·검증기 미구현으로 일반화 확장 종료 ✓ (`ADR 012`)
 
-## 9. 남은 작업 (우선순위순)
-1. v3 snapshot·match 수집을 호출 예산이 새로 확보된 세션에서 재개
-2. v3 1차 59명·2차 150건과 DQ PASS가 충족되면 결과 동결
-3. 사용자 요청 시에만 별도 사람 판독 수행
-4. (선택 발표물) README 실행 결과 스크린샷
-5. (선택) 다음 season에 동일 protocol 재현
+## 9. 중단 상태와 재개 조건
+1. 현 일반화 확장 계획은 `STOPPED_NO_MATCH_LEVEL_REFERENCE`다. 새 API 수집을 실행하지 않는다.
+2. PLANNING §8.5 적격 참조가 양성·음성 각 20건 모두 확보된 경우에만 별도 승인으로 재개한다.
+3. 재개 전에는 라벨 reader·혼동행렬 계산기·manifest를 미리 구현하지 않는다.
+4. 완료된 protocol 2와 protocol 3 결과는 합치거나 일반화 근거로 승격하지 않는다.
+5. (선택 발표물) README 실행 결과 스크린샷

@@ -24,7 +24,7 @@ data/
 | 계층 | 허용 데이터 | 금지되는 처리 | 대표 산출물 |
 |---|---|---|---|
 | Bronze | API JSON payload, match metadata, telemetry 전송 원문 | 정규화, 값 보정, 이름 제거 | `.json`, `.json.gz`, 호출 원장 |
-| Silver | 파싱 집계, 동결 cohort, v3 비식별 관측, 상태 분모 | 통계 결론, 원문 덮어쓰기 | parsed match, observations |
+| Silver | 파싱 집계, 동결 cohort, 수집 preflight, v3 비식별 관측, 상태 분모 | 통계 결론, 원문 덮어쓰기 | parsed match, preflight, observations |
 | Gold | 검토 신호, v2 기준선, v3 구간·결론 | 원 ID·닉네임 노출 | signals, validation result |
 | Manifest | 모든 artifact의 byte hash·크기·건수·lineage·DQ | 원문 내용 복제 | version/run JSON |
 
@@ -48,7 +48,7 @@ hardlink(불가하면 copy)하고 `source_encoding=legacy_decoded_json`으로 �
   "schema_version": 1,
   "dataset_version": "v3",
   "run_id": "season-run",
-  "protocol_version": "v3-r2-top100-1",
+  "protocol_version": "v3-r2-top100-3",
   "generated_at": "UTC ISO-8601",
   "artifacts": [{
     "layer": "bronze",
@@ -73,25 +73,33 @@ hardlink(불가하면 copy)하고 `source_encoding=legacy_decoded_json`으로 �
 
 | 차원 | ERROR 조건 | 관측값 |
 |---|---|---|
-| Completeness | 선택 match의 Bronze/Silver 누락, v3 top100 또는 40/60 미충족 | expected/actual/누락 ID 수 |
+| Completeness | 선택 match의 Bronze/Silver 누락, v3 top100 holdout 미충족 | expected/actual/누락 ID 수 |
 | Uniqueness | match, rank, player_key, observation ID 중복 | duplicate count |
 | Validity | JSON 손상, 음수 count, 허용되지 않은 상태·split·mode | 잘못된 row count |
-| Consistency | parsed `event_count`와 manifest count 불일치, 분모 등식 불일치 | 양쪽 count |
+| Consistency | parsed `event_count`와 manifest count 불일치, 룰 protocol 혼합, 분모 등식 불일치 | 양쪽 count |
 | Referential integrity | signal/observation이 cohort·match를 참조하지 못함 | orphan count |
 | Confidentiality | v3 Silver/Gold에 원 player ID 또는 이름 발견 | 발견 count |
 | Timeliness | snapshot 구간·생성시각 누락 | WARN 또는 ERROR 명시 |
+| API cadence | 세션 60회 초과는 ERROR, 원장 간격 7초 미만은 WARN | 세션 최대 호출·최소 초 |
 
 ERROR가 하나라도 있으면 `quality.status=FAIL`이며 Gold 결과와 검토 리포트를 발행하지 않는다.
 WARN은 결과를 막지 않지만 manifest에 남긴다. 성공·실패 모두 check ID, 기대값, 관측값, 설명을
 기록해 “검사했다”는 서술 대신 재검산 가능한 증거를 남긴다.
+후속 v3의 cohort coverage FAIL은 DQ 발행 게이트 전 실행 가능성 preflight에서 collect를
+차단한다. gate 도입 전 완료 run은 원문 정합성 DQ PASS를 유지하되 회고 coverage
+FAIL을 WARN과 Silver `preflight.json`으로 분리 보존한다.
 
 ### 버전별 lineage
 
 ```text
-v1: sample/player + match + telemetry → parsed players → R1/R2/R3 signals → review queue
-v2: seasons + leaderboard + players + match + telemetry → parsed matches → R2 observations → baseline
-v3: frozen API snapshot + match + telemetry → pseudonymous observations → holdout statistics
+v1: sample/player + match + telemetry → rule-protocol parsed players → R1/R2/R3 signals → review queue
+v2: seasons + leaderboard + players + match + telemetry → rule-protocol parsed matches → R2 evaluated/skipped → baseline
+v3: frozen API snapshot + rule protocol + v1/v2 selection + prior v3 cohort → cohort preflight → match + telemetry → pseudonymous observations → internal holdout statistics
 ```
+
+완료된 v2 legacy와 `v3-r2-top100-2`는 당시 parser protocol로 재현하고, 새 실행만
+`rules-event-context-2`·`v3-r2-top100-3`을 쓴다. 서로 다른 protocol의 Silver/Gold를 한
+manifest나 통계 분모로 합치지 않는다.
 
 v3 호출 원장은 `session_id`, UTC, endpoint, HTTP 상태, cache 여부를 남긴다. 키와 Authorization
 header는 어떤 계층에도 쓰지 않는다. 성공 cache가 있으면 네트워크를 건너뛰고, 실패한 endpoint만

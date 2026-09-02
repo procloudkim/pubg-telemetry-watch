@@ -2,14 +2,14 @@
 import argparse
 import statistics
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from urllib.parse import quote
 
 from .common import BRONZE, DATA, GOLD, SILVER, api_get, atomic_write_json
-from .detect import MIN_ATTACKS, Z_HIT, r2_hit_ratio
+from .detect import MIN_ATTACKS, Z_HIT, r2_observation
 from .fetch import download_telemetry, telemetry_url
-from .parse import parse_match
+from .parse import RULE_PROTOCOL_VERSION, parse_match
 
 API_INTERVAL_S = 7
 
@@ -96,6 +96,7 @@ def main():
     ratios = []
     observed_ranks = set()
     current_rule_signals = 0
+    current_rule_statuses = []
     manifest = []
     DATA.mkdir(exist_ok=True)
     for index, match_id in enumerate(selected, 1):
@@ -105,13 +106,19 @@ def main():
         parsed = parse_match(match_id, version="v2")
         atomic_write_json(SILVER / "v2" / "parsed" / f"{match_id}.json", parsed)
         atomic_write_json(DATA / f"{match_id}.parsed.json", parsed)
-        elite_names = {names[player_id] for player_id in targets_by_match[match_id]}
         for player_id in targets_by_match[match_id]:
-            player = parsed["players"].get(names[player_id])
-            if player and player["attacks"] >= MIN_ATTACKS:
-                ratios.append(player["damage_events"] / player["attacks"])
+            try:
+                observation = r2_observation(parsed["players"], account_id=player_id)
+            except ValueError:
+                try:
+                    observation = r2_observation(parsed["players"], name=names[player_id])
+                except ValueError:
+                    observation = {"status": "target_not_observed", "review_candidate": False}
+            if observation.get("attacks", 0) >= MIN_ATTACKS:
+                ratios.append(observation["ratio"])
                 observed_ranks.add(ranks[player_id])
-        current_rule_signals += sum(signal["player"] in elite_names for signal in r2_hit_ratio(parsed["players"]))
+            current_rule_statuses.append(observation["status"])
+            current_rule_signals += observation["review_candidate"]
         manifest.append({
             "match_id": match_id,
             "map": attributes.get("mapName"),
@@ -128,8 +135,11 @@ def main():
     z_scores = [(ratio - mean) / sd if sd else 0.0 for ratio in ratios]
     reference_signals = sum(z > Z_HIT for z in z_scores)
     coverage = [sum(match_id in selected for match_id in recent.get(player_id, [])) for player_id in ids]
+    status_counts = Counter(current_rule_statuses)
+    evaluated_observations = status_counts.pop("evaluated", 0)
     result = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "rule_protocol_version": RULE_PROTOCOL_VERSION,
         "cohort": {
             "platform_region": args.platform_region,
             "season_id": season_id,
@@ -154,8 +164,13 @@ def main():
         },
         "current_match_rule": {
             "signals": current_rule_signals,
-            "eligible_elite_observations": len(ratios),
-            "review_candidate_rate": round(current_rule_signals / len(ratios), 4),
+            "target_observations": len(current_rule_statuses),
+            "evaluated_observations": evaluated_observations,
+            "skipped_observations": len(current_rule_statuses) - evaluated_observations,
+            "skipped_by_reason": dict(sorted(status_counts.items())),
+            "review_candidate_rate": (current_rule_signals / evaluated_observations
+                                      if evaluated_observations else None),
+            "denominator_status": "MEASURED",
         },
         "api_calls": calls,
         "threshold_changed": False,
@@ -164,11 +179,10 @@ def main():
     atomic_write_json(GOLD / "v2" / "baseline.json", result, indent=1)
     atomic_write_json(DATA / "elite-manifest.json", manifest, indent=1)
     atomic_write_json(DATA / "elite-baseline.json", result, indent=1)
-    print(
-        f"엘리트 기준선: top{len(leaders)} 매치 {len(selected)}판 관측 {len(ratios)}건 "
-        f"R2 신호 {current_rule_signals}건 후보율 {result['current_match_rule']['review_candidate_rate']:.2%} "
-        f"API {calls}회"
-    )
+    rate = result["current_match_rule"]["review_candidate_rate"]
+    rate_text = f"{rate:.2%}" if rate is not None else "산출 불가"
+    print(f"엘리트 기준선: top{len(leaders)} 매치 {len(selected)}판 관측 {len(ratios)}건 "
+          f"R2 신호 {current_rule_signals}건 후보율 {rate_text} API {calls}회")
 
 
 if __name__ == "__main__":
