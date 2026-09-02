@@ -1,5 +1,14 @@
 # PUBG Telemetry Watch
 
+> **3분 요약.** PUBG 공식 API·telemetry에서 매치 이벤트를 수집해 Bronze/Silver/Gold와 SHA-256 lineage·DQ manifest로 검증하고, 룰 기반 이상 신호를 사람 검토 큐(`REVIEW`)로 낸다. 안티치트 시스템이 아니며 탐지 성능을 주장하지 않는다. 결과는 아래 표가 전부이며 표본 미달과 중단 상태까지 그대로 공개한다. 이 저장소가 보이려는 것은 탐지가 아니라 검증 규율이다: 오탐을 원시 이벤트로 판독해 데이터 계약을 고쳤고, 사전 등록한 protocol을 결과를 본 뒤 바꾸지 않았으며, API 호출을 원장으로 남겼다.
+>
+> | 단계 | 표본 | 결과 |
+> |---|---|---|
+> | v1 | 공개 sample 3판, 원시 106,792 이벤트 | 구 룰 REVIEW 7건 → 원시 이벤트 판독 후 새 룰 0건 |
+> | v2 | 리더보드 top10, 38판 | R2 기준선 산출(z>3 1/30). 모드 혼합으로 매치별 후보율은 산출하지 않음 |
+> | v3 | 고정 후보 425 match, API 437회, 3,472,209 이벤트, 평가 80 | 0/24 · 0/80, Wilson 상한 4.58%, `INTERMEDIATE`(preflight FAIL) |
+> | first-nail | 적격 독립 참조 양성 0/20 · 음성 0/20 | `STOPPED_NO_MATCH_LEVEL_REFERENCE`, 평가 코드 미작성 |
+
 배틀그라운드 공식 개발자 API의 매치 텔레메트리를 수집해 룰 기반 이상 신호와 근거 이벤트를
 `reports/review-queue.md`에 정리한다. 결과는 자동 확정이 아니라 사람이 확인할 검토 큐다.
 
@@ -76,6 +85,7 @@ AI 유형은 제거하지 않고 향후 R3 신호의 별도 층으로 남긴다.
 
 v1과 같은 API 세션에서 이어 실행하면 인증 API 총 60회를 넘지 않도록 56회로 제한한다.
 각 인증 요청 사이는 코드에서 7초 이상 대기한다.
+[공식 규정](https://documentation.pubg.com/en/rate-limits.html)상 `/matches`와 telemetry 엔드포인트는 rate limit 대상이 아니며 API 키 한도에 계산되지 않는다. 60회·7초는 공식 한도가 아니라 이 프로젝트가 스스로 정한 계약이다.
 
 ```bash
 python -m src.elite --platform-region pc-as --shard steam --mode squad-fpp \
@@ -128,7 +138,7 @@ python -m src.v3 evaluate --run-id <season-run>
 비식별이 재현됐다. 이 합성값은 실험 결과가 아니라
 실행기 검증값이다. 실 v3 완료에는 1차 59명과 2차 평가 완료 150건이 모두 필요하다.
 
-2026-09-02 protocol 2 실 snapshot은 top100, 공유 match 단일 귀속 뒤 고정 후보 425개다. v1/v2와 겹친
+protocol 2 실 snapshot(채취 2026-09-01 13:20:50 UTC, 평가 완료 2026-09-02 00:50:46 KST)은 top100, 공유 match 단일 귀속 뒤 고정 후보 425개다. v1/v2와 겹친
 최근 reference 39개는 뒤 순번 보충 없이 제외했다. 인증 API 8개 세션 437회로 전량 처리해
 `ready=93`, `mode_excluded=332`, `pending=0`, API·data 오류 0으로 종료했다. 준비된 93판의
 3,472,209개 이벤트에서 `evaluated=80`, `target_below_min_attacks=9`,
@@ -207,4 +217,12 @@ telemetry와 parsed 결과는 38판 모두 event count가 일치했고 checksum�
 
 1. 신호는 검토 후보이며 오탐을 전제로 사람이 최종 확인한다.
 2. 룰은 통계 기준선 수준이며 ML·안티치트 실무를 주장하지 않는다.
-3. 본인 계정 매치 등 공개 API 범위의 데이터만 사용한다.
+3. 공개 API 범위의 데이터만 사용한다. 표본은 공개 sample 매치 3판과 pc-as 리더보드 상위 플레이어의 최근 매치이며, 본인 계정 매치는 포함하지 않았다.
+
+## 데이터 출처와 상표 고지
+
+데이터 출처는 [PUBG Developer API](https://documentation.pubg.com/)와 telemetry CDN이다. 이 공개
+저장소는 원시 telemetry·match 데이터를 포함하거나 독립 배포하지 않는다. 상표 고지는
+[PUBG Developer Terms of Use](https://developer.pubg.com/tos)를 따른다.
+
+> PUBG, PLAYERUNKNOWN’S BATTLEGROUNDS and all related logos are trademarks of PUBG Corporation or its affiliates.
