@@ -11,6 +11,7 @@
 - [x] 공개 회귀 하드닝: 53-event TESTMATCH fixture·parse→detect→report 정확 기대값·18개 테스트·최소 CI
 - [x] 결과 해석 하드닝: README에서 v2·v3 legacy 결과와 현행 protocol 3 preflight 중단을 분리
 - [x] 연구 발표 덱: 38장 단일 HTML과 inline SVG, 텔레메트리 정의, 넥슨 공식 디자인 원칙, 주장과 근거 구조, 렌더링 검증
+- [x] Bronze EDA 리포트: 588파일, telemetry 134판, 5,053,469개 이벤트 전수 집계와 PUBG 공식 스키마 교차검증
 
 ## 확장 로드맵 (2026-09-01 기획 추가 — 순서 준수)
 
