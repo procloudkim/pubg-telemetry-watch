@@ -7,6 +7,9 @@
 - [ ] (선택 발표물) 실행 결과 스크린샷 → README; PLANNING §6 완료 조건 아님
 - 폴백: 키 발급 지연 시 pubg/api-assets(GitHub 공식 리소스)의 샘플 텔레메트리로 개발
 - [x] 공개 발행 준비: 실명·공개와 무관한 문맥 제거, README 표본·API 제한 고지, push 게이트
+- [x] API 입력 하드닝: v2 `--api-call-limit` 3~60 강제, 빈 `.env` 키의 환경변수 폴백·사전 종료
+- [x] 공개 회귀 하드닝: 53-event TESTMATCH fixture·parse→detect→report 정확 기대값·18개 테스트·최소 CI
+- [x] 결과 해석 하드닝: README에서 v2·v3 legacy 결과와 현행 protocol 3 preflight 중단을 분리
 
 ## 확장 로드맵 (2026-09-01 기획 추가 — 순서 준수)
 

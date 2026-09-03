@@ -1,6 +1,8 @@
+import sys
 import unittest
+from unittest.mock import patch
 
-from src.elite import current_season, round_robin_matches, top_players
+from src.elite import current_season, main, round_robin_matches, top_players
 
 
 class EliteHelpersTest(unittest.TestCase):
@@ -19,6 +21,13 @@ class EliteHelpersTest(unittest.TestCase):
             round_robin_matches({"p1": ["a", "shared"], "p2": ["b", "shared"]}, 2),
             ["a", "b", "shared"],
         )
+
+    def test_api_call_limit_above_session_cap_is_rejected_before_request(self):
+        with patch.object(sys, "argv", ["elite", "--api-call-limit", "61"]), \
+             patch("src.elite.api_get") as api_get:
+            with self.assertRaisesRegex(SystemExit, "3~60"):
+                main()
+        api_get.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -27,14 +27,17 @@ data/gold/{version}/          R1/R2/R3 신호·v2 기준선·v3 통계 결과
 루트에서 `python -m src.<모듈>`. JSON·JSONL·`.env` 텍스트는 OS 로캘과 무관하게 UTF-8로 읽고 쓴다.
 
 ## 2. API 세부 (실측 기반 주의사항)
-- 인증: `Authorization: Bearer <PUBG_API_KEY>` + `Accept: application/vnd.api+json`. 키는 `.env`의 `PUBG_API_KEY=` 줄 (`src/common.py`가 로드)
+- 인증: `Authorization: Bearer <PUBG_API_KEY>` + `Accept: application/vnd.api+json`. 비어 있지 않은
+  `.env`의 `PUBG_API_KEY=` 값을 우선하고, 빈 값이면 비어 있지 않은 프로세스 환경변수로 폴백하며
+  둘 다 없으면 요청 전에 종료한다 (`src/common.py`)
 - 레이트리밋: 공식 기본값은 10 RPM이며 공식 문서상 `/matches`·telemetry는 제한 대상에서
   제외된다. 이 저장소는 더 엄격한 사용자 계약에 따라 인증 API 전체를 7초 간격·세션 60회 이하로 제한한다
 - 플레이어 조회: `/shards/{shard}/players?filter[playerNames]=<닉>` — shard는 `steam` 또는 `kakao`(한국 카카오 계정)
 - 닉네임 없이: `/shards/{shard}/samples` — 랜덤 공개 매치 목록 (`--sample`)
 - 엘리트 기준선: 현재 시즌은 `/shards/steam/seasons`, 리더보드는 지역 플랫폼
   `/shards/pc-as/leaderboards/{seasonId}/squad-fpp`. leaderboard는 top500을 제공하며 player 상세는
-  최대 10 ID씩 조회한다. v2 top10은 1 batch, v3 top100은 10 batch다
+  최대 10 ID씩 조회한다. v2 top10은 1 batch, v3 top100은 10 batch다. v2 `--api-call-limit`은
+  초기 3회와 세션 상한을 반영해 3~60만 허용한다
 - 텔레메트리 URL은 매치 응답의 `included[type=asset].attributes.URL` — **CDN 다운로드는 키 불요**.
   `requests` 자동 디코딩을 끈 수신 byte를 Bronze에 먼저 저장하고 gzip 매직바이트(`\x1f\x8b`)로
   감지해 parser 입력을 해제한다
@@ -116,10 +119,13 @@ python -m src.v3 collect --run-id <run> --session-id <session> --api-call-limit 
 python -m src.v3 evaluate --run-id <run>
 cat reports/review-queue.md
 ```
-키 없이 로직만 검증: 스모크용 합성 텔레메트리 생성 스크립트가 git 이력에 없으므로, `data/TESTMATCH.telemetry.json`이 남아 있으면 그대로 parse→detect→report 실행 (기대 결과: fast_B R1 1건 + burst_D R3 1건, driver_C·normal_A 무신호).
+키 없이 로직만 검증: `tests/fixtures/TESTMATCH.telemetry.json`을 임시 `data/`에 배치하는 통합 테스트가
+parse→detect→report를 실행한다. `python -m unittest discover -s tests -v`의 기대 결과는 fast_B R1
+1건 + burst_D R3 1건, driver_C·normal_A 무신호이며 리포트에는 `pla***`와 `REVIEW`만 남는다.
 
-## 8. 검증 상태 (2026-09-02)
-- 합성 매치 스모크: R1 탐지 ✓ / 차량 제외 ✓ / R3 탐지 ✓ / 정상 플레이어 무신호 ✓ / 리포트 생성 ✓
+## 8. 검증 상태 (2026-09-03)
+- 공개 합성 매치 통합 테스트: R1 탐지 ✓ / 차량 제외 ✓ / R3 탐지 ✓ / 정상 플레이어 무신호 ✓ /
+  리포트 마스킹·`REVIEW` 2건 ✓
 - 실 API: `--sample --limit 1` asset URL·원시 gzip 해제 ✓ / 공개 3판 parse→detect→report ✓
 - v1 사람 판독: R2 두 건에서 피해량 0·`Damage_DBNO`가 35/39·108/115를 차지했고, R3
   다섯 건 모두 DBNO 정산 문맥을 포함함을 Bronze 원문으로 교차확인. 승인된 protocol 2로

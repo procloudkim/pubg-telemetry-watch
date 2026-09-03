@@ -5,8 +5,8 @@
 > | 단계 | 표본 | 결과 |
 > |---|---|---|
 > | v1 | 공개 sample 3판, 원시 106,792 이벤트 | 구 룰 REVIEW 7건 → 원시 이벤트 판독 후 새 룰 0건 |
-> | v2 | 리더보드 top10, 38판 | R2 기준선 산출(z>3 1/30). 모드 혼합으로 매치별 후보율은 산출하지 않음 |
-> | v3 | 고정 후보 425 match, API 437회, 3,472,209 이벤트, 평가 80 | 0/24 · 0/80, Wilson 상한 4.58%, `INTERMEDIATE`(preflight FAIL) |
+> | v2 | legacy `rules-event-count-1`: 리더보드 top10, 38판 | R2 기준선 산출(z>3 1/30). 모드 혼합으로 매치별 후보율은 산출하지 않음 |
+> | v3 | legacy protocol 2: 고정 후보 425 match·API 437회·3,472,209 이벤트; 현행 protocol 3: preflight만 실행 | protocol 2는 0/24·0/80, Wilson 상한 4.58%, `INTERMEDIATE`; protocol 3은 수집·평가 미실행 |
 > | first-nail | 적격 독립 참조 양성 0/20 · 음성 0/20 | `STOPPED_NO_MATCH_LEVEL_REFERENCE`, 평가 코드 미작성 |
 
 배틀그라운드 공식 개발자 API의 매치 텔레메트리를 수집해 룰 기반 이상 신호와 근거 이벤트를
@@ -30,8 +30,8 @@ Bronze 원문(write-once) → Silver 검증·정규화(v3 비식별) → Gold �
 | 버전 | 확인하려는 것 | 현재 상태 |
 |---|---|---|
 | v1 MVP(1~2일) | 실 API 데이터가 근거 리포트까지 end-to-end로 흐르는가 | 공개 3판 완료 |
-| v2 후속 실험 | 정상 상위권이 현 R2에서 과도하게 REVIEW 후보가 되는가 | top10 초기 기준선 완료 |
-| v3 장기 로드맵 | 모드 통제·기존 match 제외 top100 내부 holdout에서 v2 결과가 재현되는가 | 425/425 처리·DQ PASS, 표본 미달 `INTERMEDIATE` |
+| v2 후속 실험 | 정상 상위권이 현 R2에서 과도하게 REVIEW 후보가 되는가 | legacy 룰의 top10 초기 기준선 완료 |
+| v3 장기 로드맵 | 모드 통제·기존 match 제외 top100 내부 holdout에서 v2 결과가 재현되는가 | legacy protocol 2는 425/425·`INTERMEDIATE`; 현행 protocol 3은 preflight 중단 |
 | 외부 일반화 gate | 독립 player-match 참조로 동결 룰을 검증할 수 있는가 | 엄격 적격 0/20+0/20, 계획 중단 |
 
 표본 계약·지표·해석 범위·성공/중단 조건의 정본은
@@ -47,6 +47,13 @@ Python 3.10 이상이 필요하다.
 python -m venv .venv
 source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install -e .
+```
+
+설치 후 공개 합성 매치를 포함한 전체 회귀 게이트를 실행한다. `python` 명령이 없는 환경에서는
+같은 명령의 `python`을 `python3`으로 바꾼다.
+
+```bash
+python -m unittest discover -s tests -v
 ```
 
 저장소 루트의 `.env`에 `PUBG_API_KEY=<발급받은 키>` 한 줄을 둔다. `.env`, `data/`,
