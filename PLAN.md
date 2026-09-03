@@ -15,7 +15,7 @@
 - [x] Silver EDA 리포트: 운영 파일 143개, 134판, player-match 9,237개의 계보, protocol, key 계약과 분석 준비도 교차검증
 - [x] 관계 graph feasibility: protocol 2 Silver observation 93판의 반복 pair 460개, key 경로 93/93,
   lineage DAG를 stdlib 메모리 투영으로 검증하고 graph 테스트 4개와 전체 22개 통과,
-  `FEASIBLE_FOR_NEO4J_REVIEW`로 동결 (`ADR 013`)
+  `FEASIBLE_FOR_NEO4J_REVIEW`로 동결하고 MECE 구현 보고서 작성 (`ADR 013`)
 
 ## 확장 로드맵 (2026-09-01 기획 추가 — 순서 준수)
 
