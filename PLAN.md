@@ -13,6 +13,9 @@
 - [x] 연구 발표 덱: 38장 단일 HTML과 inline SVG, 텔레메트리 정의, 넥슨 공식 디자인 원칙, 주장과 근거 구조, 렌더링 검증
 - [x] Bronze EDA 리포트: 588파일, telemetry 134판, 5,053,469개 이벤트 전수 집계와 PUBG 공식 스키마 교차검증
 - [x] Silver EDA 리포트: 운영 파일 143개, 134판, player-match 9,237개의 계보, protocol, key 계약과 분석 준비도 교차검증
+- [x] 관계 graph feasibility: protocol 2 Silver observation 93판의 반복 pair 460개, key 경로 93/93,
+  lineage DAG를 stdlib 메모리 투영으로 검증하고 graph 테스트 4개와 전체 22개 통과,
+  `FEASIBLE_FOR_NEO4J_REVIEW`로 동결 (`ADR 013`)
 
 ## 확장 로드맵 (2026-09-01 기획 추가 — 순서 준수)
 

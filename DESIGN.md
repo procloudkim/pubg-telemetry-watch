@@ -23,6 +23,10 @@ data/gold/{version}/          R1/R2/R3 신호·v2 기준선·v3 통계 결과
 `legacy_decoded_json`으로 이관하고 삭제하지 않는다. 상세 계약은
 [`docs/architecture/medallion-data-pipeline.md`](docs/architecture/medallion-data-pipeline.md)다.
 
+실험용 graph 경로는 완료된 v3 protocol 2의 Silver observation이 채택한 match만 대상으로 한다.
+Bronze roster를 기존 cohort `player_key`로 비식별 투영해 관계와 key 연결 및 manifest DAG를
+메모리에서 감사하고 집계 보고서만 발행한다. 별도 graph 저장소와 Gold 변경은 하지 않는다.
+
 스택: Python ≥3.10, 의존성 `requests`뿐 (파싱·탐지·통계·리포트·DQ는 stdlib). 실행은 저장소
 루트에서 `python -m src.<모듈>`. JSON·JSONL·`.env` 텍스트는 OS 로캘과 무관하게 UTF-8로 읽고 쓴다.
 
@@ -117,13 +121,14 @@ python -m src.v3 init --run-id <run> --session-id <session> --api-call-limit 60
 python -m src.v3 preflight --run-id <run>  # PASS여야 collect 가능
 python -m src.v3 collect --run-id <run> --session-id <session> --api-call-limit 60
 python -m src.v3 evaluate --run-id <run>
+python -m src.graph_spike --run-id v3-20260901-r2  # 네트워크 없는 관계 graph feasibility 감사
 cat reports/review-queue.md
 ```
 키 없이 로직만 검증: `tests/fixtures/TESTMATCH.telemetry.json`을 임시 `data/`에 배치하는 통합 테스트가
 parse→detect→report를 실행한다. `python -m unittest discover -s tests -v`의 기대 결과는 fast_B R1
 1건 + burst_D R3 1건, driver_C·normal_A 무신호이며 리포트에는 `pla***`와 `REVIEW`만 남는다.
 
-## 8. 검증 상태 (2026-09-03)
+## 8. 검증 상태 (2026-09-04)
 - 공개 합성 매치 통합 테스트: R1 탐지 ✓ / 차량 제외 ✓ / R3 탐지 ✓ / 정상 플레이어 무신호 ✓ /
   리포트 마스킹·`REVIEW` 2건 ✓
 - 실 API: `--sample --limit 1` asset URL·원시 gzip 해제 ✓ / 공개 3판 parse→detect→report ✓
@@ -140,6 +145,10 @@ parse→detect→report를 실행한다. `python -m unittest discover -s tests -
 - v3 protocol 3: 이전 v3 후보까지 포함한 prior 466개를 동결하고 `init` 12회 완료. 같은 시즌·
   top100 95명 중복에서 reference 371건 제외 후 source 31명·owner 30명·후보 119건으로 preflight
   네 조건이 모두 FAIL. prior 교집합 0·snapshot 재현성을 확인하고 collect 미실행 ✓ (`ADR 011`)
+- 관계 graph feasibility: protocol 2 Silver observation 93판을 메모리에 투영해 player 4,992개,
+  team instance 1,938개, 2판 이상 반복 pair 460개를 재구성했다. 반복 pair는 account 형식 간
+  관계 460개였고 observation-roster 93/93, lineage edge 721개, cycle 0, DQ 15/15 PASS를 확인했다.
+  결론은 `FEASIBLE_FOR_NEO4J_REVIEW`이며 Neo4j 도입과 graph 기반 규칙은 포함하지 않았다 (`ADR 013`).
 - 독립 참조 first-nail: 기존 player 응답 200행과 공식·연구 원천을 감사했으나 동일 player-match
   참조는 양성 0/20·음성 0/20. 중단 규칙을 발동해 API 0회·검증기 미구현으로 일반화 확장 종료 ✓ (`ADR 012`)
 
