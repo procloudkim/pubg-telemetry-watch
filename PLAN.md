@@ -12,6 +12,7 @@
 - [x] 결과 해석 하드닝: README에서 v2·v3 legacy 결과와 현행 protocol 3 preflight 중단을 분리
 - [x] 연구 발표 덱: 38장 단일 HTML과 inline SVG, 텔레메트리 정의, 넥슨 공식 디자인 원칙, 주장과 근거 구조, 렌더링 검증
 - [x] Bronze EDA 리포트: 588파일, telemetry 134판, 5,053,469개 이벤트 전수 집계와 PUBG 공식 스키마 교차검증
+- [x] Silver EDA 리포트: 운영 파일 143개, 134판, player-match 9,237개의 계보, protocol, key 계약과 분석 준비도 교차검증
 
 ## 확장 로드맵 (2026-09-01 기획 추가 — 순서 준수)
 
