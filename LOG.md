@@ -20,3 +20,4 @@
 2026-09-02 | Codex | 독립 player-match 참조 first-nail에서 0/20·0/20 확인 후 일반화 계획 폐기·추가 API 0회·ADR 012 기록 | 게이트 통과
 2026-09-02 | Codex | 공개 발행 준비로 실명·채용 문맥 이력 제거, README 표본·시각·API 제한·상표 고지 정리 | 게이트 통과
 2026-09-03 | Codex | API 입력 검증·공개 TESTMATCH 18-test CI·legacy 결과 구분을 핵심 하드닝으로 구현 | 게이트 통과
+2026-09-03 | Codex | 36장 HTML+inline SVG 연구 발표 덱을 제작하고 factchk·무맥락 냉독·렌더링 검증 완료 | 게이트 통과

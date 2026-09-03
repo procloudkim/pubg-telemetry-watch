@@ -9,6 +9,10 @@
 > | v3 | legacy protocol 2: 고정 후보 425 match·API 437회·3,472,209 이벤트; 현행 protocol 3: preflight만 실행 | protocol 2는 0/24·0/80, Wilson 상한 4.58%, `INTERMEDIATE`; protocol 3은 수집·평가 미실행 |
 > | first-nail | 적격 독립 참조 양성 0/20 · 음성 0/20 | `STOPPED_NO_MATCH_LEVEL_REFERENCE`, 평가 코드 미작성 |
 
+전체 연구 과정·기술 스택·의사결정·결과는 편집 가능한 단일 파일
+[`HTML + inline SVG 연구 발표 덱`](docs/research-presentation.html)에 정리했다. 브라우저에서 열어
+화살표로 이동하고, `O`로 전체 보기를 전환하며, 인쇄 메뉴에서 PDF로 저장할 수 있다.
+
 배틀그라운드 공식 개발자 API의 매치 텔레메트리를 수집해 룰 기반 이상 신호와 근거 이벤트를
 `reports/review-queue.md`에 정리한다. 결과는 자동 확정이 아니라 사람이 확인할 검토 큐다.
 
