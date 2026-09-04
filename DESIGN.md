@@ -27,7 +27,13 @@ data/gold/{version}/          R1/R2/R3 신호·v2 기준선·v3 통계 결과
 Bronze roster를 기존 cohort `player_key`로 비식별 투영해 관계와 key 연결 및 manifest DAG를
 메모리에서 감사하고 집계 보고서만 발행한다. 별도 graph 저장소와 Gold 변경은 하지 않는다.
 
-스택: Python ≥3.10, 의존성 `requests`뿐 (파싱·탐지·통계·리포트·DQ는 stdlib). 실행은 저장소
+DQ PASS 이후의 포트폴리오 검증 경로는 v3 Silver observation, Gold validation과 manifest를
+in-memory SQLite에 투영한다. 이 경로는 관계형 제약, window function, 조건부 집계와 재귀 CTE로
+동결 결과를 재검산하고 로컬 `reports/sql-audit.md`만 발행한다. 데이터베이스 파일과 새 Gold는
+만들지 않으며 운영 저장소로 사용하지 않는다.
+
+스택: Python ≥3.10, 외부 의존성은 `requests`뿐이다. 파싱, 탐지, 통계, 리포트, DQ와 SQL audit은
+stdlib를 사용한다. 실행은 저장소
 루트에서 `python -m src.<모듈>`. JSON·JSONL·`.env` 텍스트는 OS 로캘과 무관하게 UTF-8로 읽고 쓴다.
 
 ## 2. API 세부 (실측 기반 주의사항)
@@ -104,9 +110,23 @@ DQ가 FAIL이면 리포트를 발행하지 않는다.
 - 실행: `init`은 snapshot, `collect`는 cache/checkpoint 수집, `evaluate`는 오프라인 검증이다.
   `init`·`collect`만 네트워크를 사용한다
 
-## 7. 실행 (인수자용 절차)
+## 7. SQL audit 계약
 
-아래 v3 명령은 실행기 재현용으로 보존한다. 현재는 §9 독립 참조 중단 조건이 우선하므로 실행하지 않는다.
+- 입력: `data/manifests/v3/<run_id>.json`에서 dataset이 `r2_observations`, `holdout_validation`인
+  artifact를 각각 1개 선택하고 소비 파일의 SHA-256을 재검산한다
+- 저장: Python stdlib `sqlite3`의 `:memory:` 연결만 사용하며 DB 파일은 만들지 않는다
+- schema: run, staging observation, player dimension, match dimension, R2 observation fact,
+  artifact와 lineage edge를 PK, FK, CHECK 제약으로 연결한다
+- query: 조건부 집계로 배타 분모, `ROW_NUMBER`로 player별 첫 evaluated, 재귀 CTE로 빈 rank decile과
+  Gold에서 source까지의 lineage를 계산한다
+- 발행: SQL 결과가 기존 Gold의 분모, 1차 표본, map, rank decile과 일치하고 lineage cycle이 0일 때만
+  `reports/sql-audit.md`를 원자적으로 쓴다
+- 경계: 완료된 protocol의 관계형 재검산이며 탐지 성능, 전체 모집단과 운영 DB 능력을 추가로 주장하지 않는다
+- 실행: `python -m src.sql_audit --run-id <run_id>`, 네트워크 호출 0회
+
+## 8. 실행 (인수자용 절차)
+
+아래 v3 명령은 실행기 재현용으로 보존한다. 현재는 §10 독립 참조 중단 조건이 우선하므로 실행하지 않는다.
 
 ```bash
 cd pubg-telemetry-watch
@@ -122,13 +142,14 @@ python -m src.v3 preflight --run-id <run>  # PASS여야 collect 가능
 python -m src.v3 collect --run-id <run> --session-id <session> --api-call-limit 60
 python -m src.v3 evaluate --run-id <run>
 python -m src.graph_spike --run-id v3-20260901-r2  # 네트워크 없는 관계 graph feasibility 감사
+python -m src.sql_audit --run-id v3-20260901-r2  # 네트워크 없는 SQL Gold 교차검증
 cat reports/review-queue.md
 ```
 키 없이 로직만 검증: `tests/fixtures/TESTMATCH.telemetry.json`을 임시 `data/`에 배치하는 통합 테스트가
 parse→detect→report를 실행한다. `python -m unittest discover -s tests -v`의 기대 결과는 fast_B R1
 1건 + burst_D R3 1건, driver_C·normal_A 무신호이며 리포트에는 `pla***`와 `REVIEW`만 남는다.
 
-## 8. 검증 상태 (2026-09-04)
+## 9. 검증 상태 (2026-09-04)
 - 공개 합성 매치 통합 테스트: R1 탐지 ✓ / 차량 제외 ✓ / R3 탐지 ✓ / 정상 플레이어 무신호 ✓ /
   리포트 마스킹·`REVIEW` 2건 ✓
 - 실 API: `--sample --limit 1` asset URL·원시 gzip 해제 ✓ / 공개 3판 parse→detect→report ✓
@@ -151,17 +172,19 @@ parse→detect→report를 실행한다. `python -m unittest discover -s tests -
   결론은 `FEASIBLE_FOR_NEO4J_REVIEW`이며 Neo4j 도입과 graph 기반 규칙은 포함하지 않았다 (`ADR 013`).
 - 독립 참조 first-nail: 기존 player 응답 200행과 공식·연구 원천을 감사했으나 동일 player-match
   참조는 양성 0/20·음성 0/20. 중단 규칙을 발동해 API 0회·검증기 미구현으로 일반화 확장 종료 ✓ (`ADR 012`)
+- SQL audit: protocol 2 observation 93건을 player 28명, match 93판, fact 93건으로 투영하고
+  조건부 집계 80건, window 기반 1차 24명, lineage 721 edge와 depth 3을 기존 Gold와 교차검증 ✓ (`ADR 014`)
 
-## 9. 중단 상태와 재개 조건
+## 10. 중단 상태와 재개 조건
 1. 현 일반화 확장 계획은 `STOPPED_NO_MATCH_LEVEL_REFERENCE`다. 새 API 수집을 실행하지 않는다.
 2. PLANNING §8.5 적격 참조가 양성·음성 각 20건 모두 확보된 경우에만 별도 승인으로 재개한다.
 3. 재개 전에는 라벨 reader·혼동행렬 계산기·manifest를 미리 구현하지 않는다.
 4. 완료된 protocol 2와 protocol 3 결과는 합치거나 일반화 근거로 승격하지 않는다.
 5. (선택 발표물) README 실행 결과 스크린샷
 
-## 10. 연구 발표물 디자인 계약
+## 11. 연구 발표물 디자인 계약
 
-### 10.1 목표와 근거
+### 11.1 목표와 근거
 
 | 항목 | 계약 | 근거 |
 |---|---|---|
@@ -171,7 +194,7 @@ parse→detect→report를 실행한다. `python -m unittest discover -s tests -
 | 글꼴 | 시스템 sans-serif, `Noto Sans KR` 폴백 | 공식 CSS의 `KlavikaNX`, `Noto Sans KR` 확인, 전용 자산 재배포 제외 |
 | 브랜드 경계 | 로고, 전용 폰트 파일, 사진 자산 복제 금지 | 상표와 자산 복제를 피하고 레이아웃 원칙만 적용 |
 
-### 10.2 렌더링 계약
+### 11.2 렌더링 계약
 
 - 화면: 16:9, 검정 바탕, 좌측 정렬, 상단 문맥 라벨, 하단 페이지 번호
 - 색상: `#000000`, `#FFFFFF`, `#6BFAC4` 3개만 사용, 추가 구분은 투명도와 명도로 처리

@@ -23,7 +23,7 @@
 
 ## 4. 비범위 (하지 않는 것 — 의도적)
 - ML 모델·딥러닝 (통계 룰이 정직한 수준이다 — 안티치트 실무를 참칭하지 않기 위해)
-- 실시간 처리, 대규모 배치, DB 적재 (필요 없고 과욕으로 읽힘)
+- 실시간 처리, 대규모 배치, 운영 DB 적재. 동결 데이터 검증용 in-memory SQLite 투영만 허용한다.
 - 치터 판정·신고 기능 (검토 신호까지만)
 
 ## 5. 정직 경계 (수정 금지 — README에도 동일 조항)
@@ -37,7 +37,7 @@
 - [x] README에 실행 방법 + 결과 예시 1건 + 정직 경계 포함
 - [x] (선택) 오탐 사례 1건을 찾아 "왜 오탐인지" 문서화 — [`ADR 009`](docs/adr/009-v1-human-review.md)
 
-## 7. 현재 상태 (2026-09-03 기준)
+## 7. 현재 상태 (2026-09-04 기준)
 - 실 API asset URL 추출과 원시 gzip 해제를 확인했다.
 - v1 공개 3판의 구 protocol은 원시 이벤트 106,792개를 순회하고 관련 이벤트 51,995개를 집계해
   REVIEW 신호 7건을 생성했다. 승인된 `rules-event-context-2`는 groggy 246건을 포함한 관련 이벤트
@@ -51,7 +51,7 @@
 - v1/v2를 Bronze/Silver/Gold로 계층화했다. v1 artifacts 8개와 v2 artifacts 78개의 checksum·lineage를
   기록했고 event count 심층 대조는 ERROR 0이다. 과거 API JSON 원문 누락은 버전별 WARN 1건이며,
   v2에는 과거 평가 분모 미기록 WARN 1건이 추가된다.
-- 공개 합성 회귀 게이트와 18개 단위·오프라인 통합 테스트를 통과했다. 상세 상태는 `PLAN.md`, v2 결정은
+- 공개 합성 회귀 게이트와 26개 단위 및 오프라인 통합 테스트를 통과했다. 상세 상태는 `PLAN.md`, v2 결정은
   `docs/adr/001-elite-r2-baseline.md`에 있다.
 - v3 실행기는 snapshot·세션 호출 원장·cache/restart·top100 내부 holdout·기존 표본 match 제외·오프라인 통계를 구현했다.
   합성 top100 중 기존 표본 대역 1개를 제외한 primary 99명·DQ PASS를 확인했지만, 이는 실행기 검증값이다.
@@ -75,6 +75,10 @@
   계정 현재 상태 1행을 포함해도 동일 player-match와 판정 시각을 연결하는 독립 참조는 양성 0/20·
   음성 0/20이었다. 사용자 중단 규칙에 따라 일반화 확장 계획을 폐기하고 추가 API 호출 0회,
   검증기 미구현 상태로 종료했다 (`ADR 012`).
+- 포트폴리오 SQL 보완은 완료된 v3 protocol 2의 비식별 Silver observation 93건과 manifest
+  artifact 631개를 in-memory SQLite에 투영했다. window function으로 1차 24명을 재구성하고,
+  조건부 집계와 재귀 CTE로 분모 80건과 lineage edge 721개를 기존 Gold와 교차검증했다.
+  API 호출, 원시 이벤트 재적재, 룰과 임계값 변경은 0건이다 (`ADR 014`).
 
 ## 8. 버전별 실험 계약 (목표·방법론 정본)
 

@@ -32,6 +32,10 @@ Bronze는 경로가 이미 있으면 byte가 같은지 확인하고 다르면 �
 checksum과 protocol이 같을 때 재생성할 수 있으며 임시 파일을 완전히 쓴 뒤 `os.replace`한다.
 원시 파일은 정리 작업의 대상이 아니며 자동 삭제 기능을 두지 않는다.
 
+DQ PASS 이후의 SQL audit은 계층을 추가하지 않는 읽기 전용 consumer다. 완료된 v3 Silver
+observation, Gold validation과 manifest를 `sqlite3 :memory:`에 투영하고 기존 Gold 집계를
+교차검증한다. DB 파일, 새 Gold와 원시 이벤트 복제본을 만들지 않는다.
+
 ### 기존 데이터 이관 경계
 
 2026-09-01 v1/v2 telemetry는 수집 때 gzip을 해제한 JSON만 남겼다. 이 파일을 새 Bronze 경로에

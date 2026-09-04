@@ -16,6 +16,9 @@
 - [x] 관계 graph feasibility: protocol 2 Silver observation 93판의 반복 pair 460개, key 경로 93/93,
   lineage DAG를 stdlib 메모리 투영으로 검증하고 graph 테스트 4개와 전체 22개 통과,
   `FEASIBLE_FOR_NEO4J_REVIEW`로 동결하고 MECE 구현 보고서 작성 (`ADR 013`)
+- [x] SQL 포트폴리오 보완: protocol 2 Silver observation 93건을 in-memory SQLite에 투영하고,
+  PK, FK, CHECK, window function, 조건부 집계와 재귀 CTE로 Gold 교차검증 13/13 PASS,
+  SQL 테스트 4개와 전체 26개 통과 (`ADR 014`)
 
 ## 확장 로드맵 (2026-09-01 기획 추가 — 순서 준수)
 

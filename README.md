@@ -1,6 +1,6 @@
 # PUBG Telemetry Watch
 
-> **3분 요약.** PUBG 공식 API·telemetry에서 매치 이벤트를 수집해 Bronze/Silver/Gold와 SHA-256 lineage·DQ manifest로 검증하고, 룰 기반 이상 신호를 사람 검토 큐(`REVIEW`)로 낸다. 안티치트 시스템이 아니며 탐지 성능을 주장하지 않는다. 결과는 아래 표가 전부이며 표본 미달과 중단 상태까지 그대로 공개한다. 이 저장소가 보이려는 것은 탐지가 아니라 검증 규율이다: 오탐을 원시 이벤트로 판독해 데이터 계약을 고쳤고, 사전 등록한 protocol을 결과를 본 뒤 바꾸지 않았으며, API 호출을 원장으로 남겼다.
+> **3분 요약.** PUBG 공식 API와 telemetry에서 매치 이벤트를 수집해 Bronze, Silver, Gold와 SHA-256 lineage, DQ manifest로 검증하고, 룰 기반 이상 신호를 사람 검토 큐(`REVIEW`)로 낸다. 자동 판정 시스템이 아니며 탐지 성능을 주장하지 않는다. 결과는 아래 표가 전부이며 표본 미달과 중단 상태까지 그대로 공개한다. 이 저장소가 보이려는 것은 탐지가 아니라 검증 규율이다. 원시 이벤트 판독으로 데이터 계약을 고쳤고, 사전 등록한 protocol을 결과 확인 뒤 바꾸지 않았으며, API 호출을 원장으로 남겼다. 완료된 v3는 in-memory SQLite의 관계형 제약과 복합 SQL로 기존 Gold를 다시 검산한다.
 >
 > | 단계 | 표본 | 결과 |
 > |---|---|---|
@@ -23,6 +23,7 @@ PUBG API / telemetry CDN
           ↓
 Bronze 원문(write-once) → Silver 검증·정규화(v3 비식별) → Gold 신호·통계
           └──────────── data manifest(SHA-256·lineage·DQ) ─→ REVIEW report
+                                      └─→ in-memory SQLite audit
 ```
 
 새 수집은 gzip을 해제하기 전에 수신 byte를 Bronze에 보존한다. 기존 v1/v2 해제 JSON도 삭제하지
@@ -179,6 +180,34 @@ source 31명·owner 30명·고유 후보 119건만 남았다. 이전 후보와 �
 사전 운영 기준은 정상 참조군 1차 후보율 5% 미만이다. 사람 판독 전에는 확정 오탐률이 아니라
 `REVIEW` 후보율로만 해석한다. 사람 판독은 실험·검증이 끝난 뒤 사용자 요청 시 별도 수행하며
 v3 완료를 막지 않는다. 어떤 통계 결론도 승인 없이 R2 임계값을 바꾸지 않는다.
+
+## SQL로 Gold 재검산
+
+완료된 protocol 2의 비식별 Silver observation과 manifest를 Python stdlib `sqlite3`의
+`:memory:` 데이터베이스에 투영한다. 데이터베이스 파일과 새 Gold를 만들지 않으며 API도 호출하지 않는다.
+
+```bash
+python -m src.sql_audit --run-id v3-20260901-r2
+```
+
+```text
+SQL audit: PASS observations=93 evaluated=80 primary=24 candidates=0
+```
+
+[`sql/v3_audit.sql`](sql/v3_audit.sql)은 다음 관계형 처리와 검사를 실행한다.
+
+| SQL 기능 | 검증 대상 | 실측 결과 |
+|---|---|---:|
+| PK, FK, CHECK | player, match, observation 관계와 배타 상태 | 93 fact 적재 |
+| 조건부 집계 | evaluated와 세 가지 skip 분모 | 80, 9, 2, 2 |
+| `ROW_NUMBER` window | player별 첫 evaluated match | 24명 |
+| 재귀 CTE | Gold에서 source까지 lineage | 721 edge, depth 3, cycle 0 |
+| Gold 교차검증 | 분모, map, rank decile, 1차 표본 | 13/13 PASS |
+
+공개 CI는 합성 observation으로 SQL 제약, window 선택, 빈 rank decile과 실패 동작을 검증한다.
+위 93건 결과는 커밋하지 않은 로컬 v3 데이터의 checksum을 기준으로 재현했다. 이 SQL audit은
+완료된 결과의 관계형 재검산이며 탐지 성능이나 전체 모집단 결과를 추가로 입증하지 않는다.
+결정 근거는 [`ADR 014`](docs/adr/014-in-memory-sql-audit.md)에 있다.
 
 ## 독립 참조 first-nail
 

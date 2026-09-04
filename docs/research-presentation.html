@@ -1023,7 +1023,7 @@
     <section class="slide" data-title="기술 스택">
       <div class="slide-inner" data-mark="09 | STACK">
         <div class="eyebrow">기술 스택 | 선택 근거</div>
-        <h2>Python과 파일 기반 계보로<br><span class="accent">실험 재현에 필요한 범위만 구현했다</span></h2>
+        <h2>Python, SQLite와 파일 기반 계보로<br><span class="accent">실험 재현에 필요한 범위만 구현했다</span></h2>
         <div class="table-wrap grow">
           <table>
             <thead>
@@ -1035,13 +1035,13 @@
               <tr><td>품질</td><td>hashlib, JSON manifest</td><td>checksum, 건수, 계보, 발행 상태</td><td>파일 단위 재검산</td></tr>
               <tr><td>통계</td><td>statistics, math, random</td><td>z-score, 이항구간, cluster bootstrap</td><td>고정 seed 재현</td></tr>
               <tr><td>검증</td><td>unittest, 합성 telemetry</td><td>parse부터 report까지 회귀 계약</td><td>네트워크 없는 반복 실행</td></tr>
-              <tr><td>발표</td><td>HTML, CSS, inline SVG, JavaScript</td><td>편집 가능한 연구 결과 전달</td><td>외부 라이브러리 없음</td></tr>
+              <tr><td>SQL 검산</td><td>sqlite3, PK, FK, CHECK, window, 재귀 CTE</td><td>Silver 관계형 투영, Gold 집계 교차검증</td><td><span class="mono">:memory:</span>, 신규 의존성 0개</td></tr>
             </tbody>
           </table>
         </div>
         <div class="statement bottom">
           <strong>비범위</strong>
-          <span>ML 모델, 데이터베이스, 오케스트레이터, 대시보드, 독립 정답 없는 성능 최적화</span>
+          <span>ML 모델, 운영 데이터베이스, 오케스트레이터, 대시보드, 독립 정답 없는 성능 최적화</span>
         </div>
         <div class="evidence">
           <a class="source" href="../README.md" target="_blank" rel="noopener">설치와 실행</a>
@@ -1935,9 +1935,9 @@
             <h3>이벤트 문맥 모델링</h3>
             <ul class="plain">
               <li>시각과 연결 ID</li>
-              <li>상태 구간</li>
               <li>player-match grain</li>
-              <li>배타 스킵 상태</li>
+              <li>SQLite 관계형 투영</li>
+              <li>window와 재귀 CTE</li>
             </ul>
           </div>
           <div class="card accent-card">
@@ -1963,10 +1963,11 @@
         </div>
         <div class="statement bottom">
           <strong>직무 연결</strong>
-          <span>슈터 게임 이벤트 데이터를 신뢰 가능한 분석 입력과 운영 검토 근거로 변환하는 파이프라인 사례</span>
+          <span>슈터 게임 이벤트를 관계형 분석 입력과 운영 검토 근거로 변환하고 SQL로 재검산한 파이프라인 사례</span>
         </div>
         <div class="evidence">
           <a class="source" href="../DESIGN.md" target="_blank" rel="noopener">구현 계약</a>
+          <a class="source" href="../sql/v3_audit.sql" target="_blank" rel="noopener">SQL 검산</a>
           <a class="source" href="architecture/medallion-data-pipeline.md" target="_blank" rel="noopener">데이터 아키텍처</a>
         </div>
       </div>
