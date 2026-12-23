@@ -27,7 +27,7 @@ data/gold/{version}/          R1/R2/R3 신호·v2 기준선·v3 통계 결과
 Bronze roster를 기존 cohort `player_key`로 비식별 투영해 관계와 key 연결 및 manifest DAG를
 메모리에서 감사하고 집계 보고서만 발행한다. 별도 graph 저장소와 Gold 변경은 하지 않는다.
 
-DQ PASS 이후의 포트폴리오 검증 경로는 v3 Silver observation, Gold validation과 manifest를
+DQ PASS 이후의 SQL 검증 경로는 v3 Silver observation, Gold validation과 manifest를
 in-memory SQLite에 투영한다. 이 경로는 관계형 제약, window function, 조건부 집계와 재귀 CTE로
 동결 결과를 재검산하고 로컬 `reports/sql-audit.md`만 발행한다. 데이터베이스 파일과 새 Gold는
 만들지 않으며 운영 저장소로 사용하지 않는다.
@@ -188,11 +188,10 @@ parse→detect→report를 실행한다. `python -m unittest discover -s tests -
 
 | 항목 | 계약 | 근거 |
 |---|---|---|
-| 대상 | 넥슨 슈터 플랫폼 데이터 엔지니어 채용 검토자 | 포트폴리오 전달 경로의 지원 직무 |
-| 디자인 원천 | [NEXON COMPANY 공식 홈페이지](https://company.nexon.com/) | 2026-09-03 HTML과 CSS 실측 |
-| 시각 문법 | 검정 배경, 흰색 본문, 민트 강조, 큰 제목, 넓은 여백, 얇은 구분선 | 공식 CSS의 `#000`, `#fff`, `#6bfac4`와 화면 구성 |
-| 글꼴 | 시스템 sans-serif, `Noto Sans KR` 폴백 | 공식 CSS의 `KlavikaNX`, `Noto Sans KR` 확인, 전용 자산 재배포 제외 |
-| 브랜드 경계 | 로고, 전용 폰트 파일, 사진 자산 복제 금지 | 상표와 자산 복제를 피하고 레이아웃 원칙만 적용 |
+| 대상 | 이 프로젝트를 처음 보는 데이터 엔지니어링 독자 | README에서 연결하는 연구 발표물 |
+| 시각 문법 | 검정 배경, 흰색 본문, 민트 강조, 큰 제목, 넓은 여백, 얇은 구분선 | 11.2 렌더링 계약의 색상과 가독성 기준 |
+| 글꼴 | 시스템 sans-serif, `Noto Sans KR` 폴백 | 설치 없이 열리는 단일 HTML, 전용 자산 재배포 제외 |
+| 외부 자산 | 로고, 전용 폰트 파일, 사진 자산 미사용 | 단일 HTML과 inline SVG로 구성 |
 
 ### 11.2 렌더링 계약
 

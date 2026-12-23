@@ -18,10 +18,10 @@
 2026-09-02 | Codex | v3 protocol 3 무호출 중복 감사를 수행해 기존 후보 425/425 재선택을 확인하고 독립 표본 정책을 승인 질문으로 기록 | 게이트 통과
 2026-09-02 | Codex | 승인된 이전 v3 후보 제외를 구현하고 protocol 3 init 12회 후 source 31·owner 30·후보 119 preflight FAIL로 collect를 차단 | 게이트 통과
 2026-09-02 | Codex | 독립 player-match 참조 first-nail에서 0/20·0/20 확인 후 일반화 계획 폐기·추가 API 0회·ADR 012 기록 | 게이트 통과
-2026-09-02 | Codex | 공개 발행 준비로 실명·채용 문맥 이력 제거, README 표본·시각·API 제한·상표 고지 정리 | 게이트 통과
+2026-09-02 | Codex | 공개 발행 준비로 실명과 공개에 무관한 문맥 이력 제거, README 표본·시각·API 제한·상표 고지 정리 | 게이트 통과
 2026-09-03 | Codex | API 입력 검증·공개 TESTMATCH 18-test CI·legacy 결과 구분을 핵심 하드닝으로 구현 | 게이트 통과
 2026-09-03 | Codex | 36장 HTML+inline SVG 연구 발표 덱을 제작하고 factchk·무맥락 냉독·렌더링 검증 완료 | 게이트 통과
-2026-09-03 | Codex | 넥슨 공식 디자인 계약과 제3자용 38장 연구 발표 덱 재구성, 구조와 렌더링 검증 | 게이트 통과
+2026-09-03 | Codex | 디자인 계약과 제3자용 38장 연구 발표 덱 재구성, 구조와 렌더링 검증 | 게이트 통과
 2026-09-03 | Codex | Bronze 588파일과 telemetry 134판 5,053,469개 이벤트 EDA, 공식 스키마 교차검증 HTML 리포트 생성 | 게이트 통과
 2026-09-03 | Codex | Silver 운영 파일 143개와 134판 9,237개 player-match EDA, 계보 재현과 protocol 및 key 계약 교차검증 HTML 리포트 생성 | 게이트 통과
 2026-09-04 | Codex | Silver observation 93판 관계 graph에서 반복 pair 460개, key 경로 93/93, lineage DAG를 검증 | 게이트 통과

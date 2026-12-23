@@ -10,13 +10,13 @@
 - [x] API 입력 하드닝: v2 `--api-call-limit` 3~60 강제, 빈 `.env` 키의 환경변수 폴백·사전 종료
 - [x] 공개 회귀 하드닝: 53-event TESTMATCH fixture·parse→detect→report 정확 기대값·18개 테스트·최소 CI
 - [x] 결과 해석 하드닝: README에서 v2·v3 legacy 결과와 현행 protocol 3 preflight 중단을 분리
-- [x] 연구 발표 덱: 38장 단일 HTML과 inline SVG, 텔레메트리 정의, 넥슨 공식 디자인 원칙, 주장과 근거 구조, 렌더링 검증
+- [x] 연구 발표 덱: 38장 단일 HTML과 inline SVG, 텔레메트리 정의, 디자인 원칙, 주장과 근거 구조, 렌더링 검증
 - [x] Bronze EDA 리포트: 588파일, telemetry 134판, 5,053,469개 이벤트 전수 집계와 PUBG 공식 스키마 교차검증
 - [x] Silver EDA 리포트: 운영 파일 143개, 134판, player-match 9,237개의 계보, protocol, key 계약과 분석 준비도 교차검증
 - [x] 관계 graph feasibility: protocol 2 Silver observation 93판의 반복 pair 460개, key 경로 93/93,
   lineage DAG를 stdlib 메모리 투영으로 검증하고 graph 테스트 4개와 전체 22개 통과,
   `FEASIBLE_FOR_NEO4J_REVIEW`로 동결하고 MECE 구현 보고서 작성 (`ADR 013`)
-- [x] SQL 포트폴리오 보완: protocol 2 Silver observation 93건을 in-memory SQLite에 투영하고,
+- [x] SQL 검증 보완: protocol 2 Silver observation 93건을 in-memory SQLite에 투영하고,
   PK, FK, CHECK, window function, 조건부 집계와 재귀 CTE로 Gold 교차검증 13/13 PASS,
   SQL 테스트 4개와 전체 26개 통과 (`ADR 014`)
 
